@@ -1,115 +1,282 @@
 @import "tailwindcss";
 
-/* Black, white and grays, with one luminous green accent used sparingly. */
 :root {
-  --paper: #ffffff;
-  --ink: #0a0a0a;
-  --mute: #6b6b6b;
-  --soft: #a3a3a3;
-  --fog: #f4f4f4;
-  --line: #e4e4e4;
-  --edge: #262626;
-  --accent: #3cff8f;
-  /* Darker green for TEXT on white (the bright accent is too faint as text). */
-  --accent-deep: #067a3c;
+  --bg: #101010;
+  --surface: #211E27;
+  --accent: #D6C2F5;
+  --accent-2: #BDA5E5;
+  --text: #FFFFFF;
+  --text-muted: #A9A5AD;
+  --border: #2E2A36;
+  --on-accent: #101010;
+  --danger: #F4A3A3;
+  --in: #4ADE80;
+  --out: #FB923C;
+  color-scheme: dark;
+}
 
-  /* Aliases used by the components. */
-  --bg: var(--paper);
-  --fg: var(--ink);
-  --muted: var(--mute);
-  --surface: var(--fog);
-  --surface-2: #ececec;
-  --accent-ink: #0a0a0a; /* text that sits ON the bright green */
+:root[data-theme="light"] {
+  --bg: #F7F6FA;
+  --surface: #FFFFFF;
+  --accent: #6D4AFF;
+  --accent-2: #8B6EFF;
+  --text: #101010;
+  --text-muted: #64606B;
+  --border: #E4E1EC;
+  --on-accent: #FFFFFF;
+  --danger: #DC2626;
+  --in: #15803D;
+  --out: #C2410C;
   color-scheme: light;
 }
 
 @theme inline {
-  --color-paper: var(--paper);
-  --color-ink: var(--ink);
-  --color-mute: var(--mute);
-  --color-fog: var(--fog);
-  --color-line: var(--line);
-  --color-soft: var(--soft);
-  --color-edge: var(--edge);
-  --color-accent: var(--accent);
-  --color-accent-deep: var(--accent-deep);
-
   --color-bg: var(--bg);
-  --color-fg: var(--fg);
-  --color-muted: var(--muted);
   --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-accent-ink: var(--accent-ink);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-border: var(--border);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --color-in: var(--in);
+  --color-out: var(--out);
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 html,
 body {
   height: 100%;
-}
-
-body {
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--bg);
+  color: var(--text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
 }
 
-/* Page background: white with a faint green glow at the top. */
-.app-bg {
-  background:
-    radial-gradient(120% 55% at 50% 0%, rgba(60, 255, 143, 0.12), transparent 65%),
-    var(--paper);
+/* Tabular numbers for all money amounts */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
-/* Rendered Markdown inside agent replies. Long addresses must wrap, never overflow. */
-.md { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+/* Typography scale */
+.type-display {
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.type-title {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.type-headline {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.type-body {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+
+.type-small {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.type-caption {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+/* Keyboard focus */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Rendered Markdown inside Iris replies */
+.md {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+}
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
-.md p { margin: 0.6em 0; line-height: 1.55; }
-.md ul, .md ol { margin: 0.6em 0; padding-left: 1.25em; }
+.md p { margin: 0.5em 0; line-height: 1.5; }
+.md ul, .md ol { margin: 0.5em 0; padding-left: 1.25em; }
 .md ul { list-style: disc; }
 .md ol { list-style: decimal; }
 .md li { margin: 0.25em 0; line-height: 1.5; }
 .md strong { font-weight: 600; }
-.md a { text-decoration: underline; text-underline-offset: 2px; }
-.md code { font-family: var(--font-mono); font-size: 0.85em; background: var(--fog); padding: 0.1em 0.35em; border-radius: 4px; word-break: break-all; }
-.md pre { background: var(--fog); padding: 0.75em; border-radius: 8px; overflow-x: auto; }
+.md a { color: var(--accent-2); text-decoration: underline; text-underline-offset: 2px; }
+.md code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--surface);
+  padding: 0.1em 0.35em;
+  border-radius: 6px;
+  word-break: break-all;
+}
+.md pre {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 0.75em;
+  border-radius: 12px;
+  overflow-x: auto;
+}
 .md pre code { background: none; padding: 0; word-break: normal; }
-.md h1, .md h2, .md h3 { font-weight: 600; margin: 0.9em 0 0.3em; line-height: 1.3; }
-.md h1 { font-size: 1.1em; } .md h2 { font-size: 1.05em; } .md h3 { font-size: 1em; }
-.md table { border-collapse: collapse; font-size: 0.85em; width: 100%; }
-.md th, .md td { border: 1px solid var(--line); padding: 0.35em 0.5em; text-align: left; }
-.md th { background: var(--fog); font-weight: 600; }
+.md table { border-collapse: collapse; font-size: 14px; width: 100%; }
+.md th, .md td { border: 1px solid var(--border); padding: 0.4em 0.5em; text-align: left; }
+.md th { background: var(--surface); font-weight: 600; }
 
-@keyframes glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(60, 255, 143, 0.55); }
-  50% { box-shadow: 0 0 0 5px rgba(60, 255, 143, 0); }
+/* Iris Glyph */
+.iris {
+  width: var(--iris-size, 28px);
+  height: var(--iris-size, 28px);
+  display: block;
+  flex-shrink: 0;
 }
-.dot-glow { animation: glow 2s infinite; }
+.iris-pupil {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.iris--thinking .iris-pupil {
+  animation: iris-breathe 1.8s ease-in-out infinite alternate;
+}
+@keyframes iris-breathe {
+  from { transform: scale(0.65); }
+  to { transform: scale(1.2); }
+}
+.iris--wake .iris-pupil {
+  animation: iris-wake 1000ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes iris-wake {
+  from { transform: scale(2.3); }
+  to { transform: scale(1); }
+}
 
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+/* Streaming caret */
+@keyframes caret-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
 }
-.animate-fade-up { animation: fade-up 0.25s ease-out both; }
+.iris-caret {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--accent);
+  vertical-align: middle;
+  margin-left: 4px;
+  animation: caret-blink 1s infinite;
+}
 
-@keyframes blink {
-  0%, 80%, 100% { opacity: 0.2; }
-  40% { opacity: 1; }
+/* Skeleton pulse (solid surface, no shimmer gradient) */
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
 }
-.dot-blink { animation: blink 1.2s infinite; }
+.iris-skeleton {
+  background: var(--surface);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
 
-@keyframes orbit {
-  to { transform: rotate(360deg); }
+/* Card / block fade-in in chat (160ms, opacity only) */
+@keyframes block-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.orbit-slow { animation: orbit 40s linear infinite; }
-.orbit-slower { animation: orbit 65s linear infinite reverse; }
+.iris-block-enter {
+  animation: block-fade 160ms linear both;
+}
+
+/* Screen slide-in (sections) */
+@keyframes screen-slide-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.iris-screen-in {
+  animation: screen-slide-in 240ms ease-out both;
+}
+
+/* Drawer slide-in */
+@keyframes drawer-slide-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+.iris-drawer-in {
+  animation: drawer-slide-in 240ms ease-out both;
+}
+
+/* Bottom sheet rise */
+@keyframes sheet-rise {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+.iris-sheet-in {
+  animation: sheet-rise 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Onboarding screen 3 pulse ring */
+@keyframes explain-ring {
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+.iris-explain-ring {
+  animation: explain-ring 700ms ease-out 2;
+}
+
+/* Onboarding screen 4 scan ring */
+@keyframes scan-ring {
+  0% { transform: scale(0); opacity: 0.9; }
+  80% { opacity: 0.5; }
+  100% { transform: scale(1.4); opacity: 0; }
+}
+.iris-scan-ring {
+  animation: scan-ring 900ms ease-out 1 forwards;
+}
+
+/* Wrapped reveal clip (first and last slide only) */
+@keyframes wrapped-reveal {
+  from { clip-path: circle(0% at 50% 40%); }
+  to { clip-path: circle(150% at 50% 40%); }
+}
+.iris-wrapped-reveal {
+  animation: wrapped-reveal 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .iris--thinking .iris-pupil,
+  .iris--wake .iris-pupil,
+  .iris-caret,
+  .iris-skeleton,
+  .iris-explain-ring,
+  .iris-scan-ring,
+  .iris-wrapped-reveal {
+    animation: none !important;
+  }
+  .iris--thinking .iris-pupil,
+  .iris--wake .iris-pupil {
+    transform: scale(1);
+  }
+  .iris-block-enter,
+  .iris-screen-in,
+  .iris-drawer-in,
+  .iris-sheet-in {
+    animation-duration: 100ms !important;
+    animation-name: block-fade !important;
+  }
 }

@@ -1,143 +1,357 @@
 "use client";
 
-import { useState } from "react";
-import { APP_NAME } from "@/lib/config";
-import { OnfraBadge } from "@/components/onfra-badge";
-import { Glyph } from "@/components/chat/agent-avatar";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { WELCOME_BALANCE_USD } from "@/lib/iris/balance";
+import { IconArrowUp } from "@/components/iris/icons";
+import { IrisGlyph } from "@/components/iris/iris-glyph";
 
-/** Slowly orbiting rings with tracked nodes: "following the flow of funds". */
-function Orbit() {
-  return (
-    <div className="relative mx-auto h-56 w-56">
-      <div className="absolute inset-0 rounded-full bg-accent/15 blur-3xl" />
-      <svg viewBox="0 0 240 240" className="relative h-full w-full" fill="none" aria-hidden>
-        <circle cx="120" cy="120" r="112" stroke="#e4e4e4" strokeWidth="1" />
-        <g className="orbit-slow" style={{ transformOrigin: "120px 120px" }}>
-          <circle cx="120" cy="120" r="84" stroke="#6b6b6b" strokeOpacity="0.45" strokeWidth="1" strokeDasharray="2 7" />
-          <circle cx="120" cy="36" r="6" fill="#3cff8f" />
-          <circle cx="193" cy="162" r="4" fill="#0a0a0a" />
-        </g>
-        <g className="orbit-slower" style={{ transformOrigin: "120px 120px" }}>
-          <circle cx="120" cy="120" r="54" stroke="#0a0a0a" strokeOpacity="0.2" strokeWidth="1" />
-          <circle cx="66" cy="120" r="5" fill="#3cff8f" />
-          <circle cx="150" cy="167" r="3.5" fill="#a3a3a3" />
-        </g>
-      </svg>
-      <span className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-3xl bg-accent text-accent-ink shadow-[0_0_40px_rgba(60,255,143,0.45)]">
-        <Glyph className="h-8 w-8" />
-      </span>
-    </div>
+const TOTAL = 5;
+
+const SAMPLE_QUESTIONS = [
+  {
+    q: "Where did my money go?",
+    a: "Mostly rent. About 60% of what you sent this month.",
+  },
+  {
+    q: "Who do I send to most?",
+    a: "Rent and Mama. Together, three quarters of everything you sent.",
+  },
+  {
+    q: "Which day am I always broke?",
+    a: "Fridays. That's when most of your spending lands.",
+  },
+  {
+    q: "Is my wallet safe?",
+    a: "Two apps can still spend your tokens. Want to review them?",
+  },
+];
+
+function subscribeReducedMotion(cb: () => void) {
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+function getReducedMotionSnapshot(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+const getReducedMotionServerSnapshot = () => false;
+
+function usePrefersReducedMotion(): boolean {
+  return useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getReducedMotionServerSnapshot,
   );
 }
 
-const EXPLORE = [
-  { title: "Follow the money", body: "See who a wallet sends to and receives from." },
-  { title: "Understand cash flow", body: "Explore income, spending and changes over time." },
-  { title: "Make sense of transactions", body: "Plain-language explanations of on-chain activity." },
-  { title: "Create records", body: "Generate transaction statements when needed." },
-];
+function useTypedText(target: string, active: boolean, reducedMotion: boolean): string {
+  const [state, setState] = useState<{ target: string; count: number }>({ target, count: 0 });
+  useEffect(() => {
+    if (!active || !target || reducedMotion) return;
+    let i = 0;
+    const id = setInterval(() => {
+      i += 1;
+      setState({ target, count: i });
+      if (i >= target.length) clearInterval(id);
+    }, 30);
+    return () => clearInterval(id);
+  }, [target, active, reducedMotion]);
 
-const REASSURE = [
-  "No wallet connection needed",
-  "Research any public wallet",
-  "No keys, seed phrases or sign-up",
-];
-
-const TOTAL = 3;
+  if (!active || !target) return "";
+  if (reducedMotion) return target;
+  return state.target === target ? target.slice(0, state.count) : "";
+}
 
 export function OnboardingFlow({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
-  const last = step === TOTAL - 1;
+  const reduced = usePrefersReducedMotion();
+  const touchStartX = useRef<number | null>(null);
+
+  // Screen 2 state
+  const [pickedQ, setPickedQ] = useState<number | null>(null);
+  useEffect(() => {
+    if (step !== 1) return;
+    if (reduced) {
+      const id = setTimeout(() => setPickedQ(0), 0);
+      return () => clearTimeout(id);
+    }
+    const t = setTimeout(() => {
+      setPickedQ((cur) => (cur === null ? 0 : cur));
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [step, reduced]);
+
+  const typedQAnswer = useTypedText(
+    pickedQ !== null ? SAMPLE_QUESTIONS[pickedQ].a : "",
+    step === 1 && pickedQ !== null,
+    reduced,
+  );
+
+  // Screen 3 state
+  const [txNamed, setTxNamed] = useState(false);
+  useEffect(() => {
+    if (step !== 2) return;
+    const t = setTimeout(() => setTxNamed(true), reduced ? 0 : 2400);
+    return () => clearTimeout(t);
+  }, [step, reduced]);
+
+  const typedTxAnswer = useTypedText(
+    "You sent $20 to a contact you haven't paid before. The network fee was under 1 cent.",
+    step === 2,
+    reduced,
+  );
+
+  // Screen 4 state
+  const [scanDone, setScanDone] = useState(false);
+  useEffect(() => {
+    if (step !== 3) return;
+    const t = setTimeout(() => setScanDone(true), reduced ? 0 : 750);
+    return () => clearTimeout(t);
+  }, [step, reduced]);
+
+  // Screen 5 count-up
+  const [displayBal, setDisplayBal] = useState(0);
+  useEffect(() => {
+    if (step !== 4) return;
+    if (reduced) {
+      const id = requestAnimationFrame(() => setDisplayBal(WELCOME_BALANCE_USD));
+      return () => cancelAnimationFrame(id);
+    }
+    const start = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / 900);
+      setDisplayBal(WELCOME_BALANCE_USD * p);
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [step, reduced]);
+
+  function goToStep(nextStep: number) {
+    setPickedQ(null);
+    setTxNamed(false);
+    setScanDone(false);
+    setDisplayBal(0);
+    setStep(nextStep);
+  }
+
+  const isLast = step === TOTAL - 1;
+
+  function handleTouchStart(e: React.TouchEvent) {
+    touchStartX.current = e.touches[0].clientX;
+  }
+
+  function handleTouchEnd(e: React.TouchEvent) {
+    if (touchStartX.current === null) return;
+    const dx = e.changedTouches[0].clientX - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(dx) < 40) return;
+    if (dx < 0 && step < TOTAL - 1) goToStep(step + 1);
+    if (dx > 0 && step > 0) goToStep(step - 1);
+  }
 
   return (
-    <div className="app-bg flex h-full flex-col overflow-y-auto bg-bg pt-[env(safe-area-inset-top)] text-fg">
-      <div className="flex items-center justify-between px-6 pt-5">
-        <div className="flex items-center gap-3" aria-label={`Step ${step + 1} of ${TOTAL}`}>
-          <span className="text-sm text-muted">
-            {step + 1} of {TOTAL}
-          </span>
-          <div className="flex gap-1.5">
-            {Array.from({ length: TOTAL }).map((_, i) => (
-              <span
-                key={i}
-                className={`h-1.5 rounded-full transition-all ${i === step ? "w-7 bg-accent" : i < step ? "w-3 bg-accent/60" : "w-3 bg-line"}`}
-              />
-            ))}
-          </div>
-        </div>
-        <button onClick={onDone} className="text-sm text-muted underline-offset-4 hover:underline">
-          Skip
-        </button>
-      </div>
-
-      <div key={step} className="animate-fade-up flex flex-1 flex-col justify-center px-6 py-6">
-        {step === 0 && (
-          <div className="text-center">
-            <Orbit />
-            <h1 className="mt-6 font-display text-[40px] font-semibold leading-[1.05] tracking-tight">{APP_NAME}</h1>
-            <OnfraBadge className="mt-3 !text-xs" />
-            <p className="mt-6 font-display text-2xl leading-snug">
-              Understand what happens <span className="text-accent-deep">on-chain</span>. Just ask.
-            </p>
-            <p className="mx-auto mt-3 max-w-[300px] leading-relaxed text-muted">
-              Explore wallet activity, follow the flow of funds, and make sense of transactions through a simple
-              conversation.
-            </p>
-          </div>
-        )}
-
-        {step === 1 && (
-          <div>
-            <h2 className="font-display text-3xl font-semibold leading-tight tracking-tight">What you can explore</h2>
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              {EXPLORE.map((item, i) => (
-                <div key={item.title} className="rounded-2xl border border-line bg-surface p-4">
-                  <span className="font-mono text-xs text-accent-deep">0{i + 1}</span>
-                  <p className="mt-3 font-display text-[17px] font-semibold leading-snug">{item.title}</p>
-                  <p className="mt-1.5 text-xs leading-relaxed text-muted">{item.body}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {step === 2 && (
-          <div>
-            <h2 className="font-display text-4xl font-semibold leading-[1.08] tracking-tight">
-              Your research starts with a <span className="text-accent-deep">question.</span>
-            </h2>
-            <p className="mt-4 leading-relaxed text-muted">
-              Paste a public Celo wallet address or transaction hash into the chat, then ask what you want to
-              understand.
-            </p>
-            <ul className="mt-6 space-y-3">
-              {REASSURE.map((r) => (
-                <li key={r} className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-accent-ink">
-                    ✓
-                  </span>
-                  {r}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-
-      <div className="flex gap-3 px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        {step > 0 && (
+    <div
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)] pb-[max(16px,env(safe-area-inset-bottom))] text-text"
+    >
+      {/* Top bar: Skip on screens 1 to 4 */}
+      <div className="flex h-12 shrink-0 items-center justify-end px-4">
+        {!isLast && (
           <button
-            onClick={() => setStep((s) => s - 1)}
-            className="flex-1 rounded-full border border-line py-3.5 text-base font-medium active:bg-surface-2"
+            type="button"
+            onClick={() => goToStep(TOTAL - 1)}
+            className="min-h-[44px] px-2 type-small text-text-muted"
           >
-            Back
+            Skip
           </button>
         )}
+      </div>
+
+      {/* Stage (upper half) + Copy (lower half) */}
+      <div key={step} className="iris-block-enter flex flex-1 flex-col justify-between overflow-y-auto px-6 pb-4">
+        <div className="flex flex-1 flex-col justify-center">
+          {step === 0 && (
+            <div className="flex flex-col items-center justify-center py-4">
+              <IrisGlyph size={168} state="wake" surface="bg" ariaLabel="Iris waking up" />
+            </div>
+          )}
+
+          {step === 1 && (
+            <div className="space-y-2.5 py-2">
+              {SAMPLE_QUESTIONS.map((item, idx) => {
+                const active = pickedQ === idx;
+                const align = idx % 2 === 1 ? "ml-6" : "mr-6";
+                return (
+                  <button
+                    key={item.q}
+                    type="button"
+                    onClick={() => setPickedQ(idx)}
+                    className={`block w-[calc(100%-24px)] rounded-[20px] border bg-surface px-4 py-2.5 text-left type-small text-text ${align} ${
+                      active ? "border-accent" : "border-border"
+                    }`}
+                  >
+                    {item.q}
+                  </button>
+                );
+              })}
+              {pickedQ !== null && (
+                <div className="pt-2">
+                  <p className="type-caption text-text-muted">Example answer</p>
+                  <p className="type-body mt-1 text-text">{typedQAnswer}</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4 py-2">
+              <div className="flex items-center gap-3 rounded-[20px] border border-border bg-surface p-4">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-bg text-accent">
+                  <IconArrowUp />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="type-body font-semibold tabular-nums text-text">Sent $20.00</p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                    <span className="type-small text-text-muted">
+                      Yesterday, {txNamed ? "Rent" : "New contact"}
+                    </span>
+                    {txNamed && (
+                      <span className="rounded-full border border-border bg-bg px-2.5 py-0.5 type-caption text-accent-2">
+                        Name this person
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="relative shrink-0">
+                  {!reduced && (
+                    <span
+                      aria-hidden
+                      className="iris-explain-ring pointer-events-none absolute inset-0 rounded-full border border-accent"
+                    />
+                  )}
+                  <span className="relative block rounded-full border border-border px-3 py-1 type-small text-accent">
+                    Explain
+                  </span>
+                </div>
+              </div>
+              <p className="type-body text-text">{typedTxAnswer}</p>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="relative flex flex-col items-center py-2">
+              <div className="relative mb-4 flex items-center justify-center">
+                <IrisGlyph size={56} state="static" surface="bg" />
+                {!reduced && (
+                  <span
+                    aria-hidden
+                    className="iris-scan-ring pointer-events-none absolute h-56 w-56 rounded-full border border-accent"
+                  />
+                )}
+              </div>
+              <div className="w-full space-y-2 rounded-[20px] border border-border bg-surface p-3">
+                <div className="rounded-[12px] bg-bg px-3 py-2.5 type-small text-text">
+                  Swap app, can spend a limited amount
+                </div>
+                <div className="rounded-[12px] bg-bg px-3 py-2.5 type-small text-text">
+                  Game, can spend a limited amount
+                </div>
+                <div
+                  className={`flex items-center justify-between gap-2 rounded-[12px] border bg-bg px-3 py-2.5 type-small text-text ${
+                    scanDone ? "border-danger" : "border-transparent"
+                  }`}
+                >
+                  <span>Unknown app, can spend everything</span>
+                  {scanDone && (
+                    <span className="shrink-0 rounded-full border border-border px-2.5 py-0.5 type-caption text-danger">
+                      Review
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="flex flex-col items-center py-4 text-center">
+              <IrisGlyph size={120} state="static" surface="bg" />
+              <p className="type-display mt-5 tabular-nums text-accent">${displayBal.toFixed(2)}</p>
+              <p className="type-small mt-1 text-text-muted">to start asking</p>
+            </div>
+          )}
+        </div>
+
+        {/* Lower half copy */}
+        <div className="pt-4">
+          {step === 0 && (
+            <>
+              <h1 className="type-display text-text">Hi, I&apos;m Iris.</h1>
+              <p className="type-body mt-2 text-text-muted">
+                I help you understand your money, in plain words.
+              </p>
+            </>
+          )}
+          {step === 1 && (
+            <>
+              <h1 className="type-display text-text">Ask your wallet anything.</h1>
+              <p className="type-body mt-2 text-text-muted">
+                Type a question or tap one. Iris answers in seconds.
+              </p>
+            </>
+          )}
+          {step === 2 && (
+            <>
+              <h1 className="type-display text-text">Every transaction, explained.</h1>
+              <p className="type-body mt-2 text-text-muted">
+                Tap any transaction to see what happened. Give people names so you always know who is who.
+              </p>
+            </>
+          )}
+          {step === 3 && (
+            <>
+              <h1 className="type-display text-text">Iris only reads.</h1>
+              <p className="type-body mt-2 text-text-muted">
+                I look at public activity to explain it and warn you. I can never move your money or sign for you.
+              </p>
+            </>
+          )}
+          {step === 4 && (
+            <>
+              <h1 className="type-display text-text">You&apos;re in.</h1>
+              <p className="type-body mt-2 text-text-muted">
+                Your wallet is already connected. Here&apos;s ${WELCOME_BALANCE_USD.toFixed(2)} on us to start asking.
+              </p>
+              <p className="type-caption mt-2 text-text-muted">
+                Questions cost a fraction of a cent. Add funds anytime.
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Dots + Primary CTA */}
+      <div className="shrink-0 px-4 pt-2">
+        <div className="mb-4 flex items-center justify-center gap-2" aria-label={`Step ${step + 1} of ${TOTAL}`}>
+          {Array.from({ length: TOTAL }).map((_, i) => (
+            <span
+              key={i}
+              className={`h-1.5 rounded-full transition-all duration-200 ${
+                i === step ? "w-6 bg-accent" : "w-1.5 bg-border"
+              }`}
+            />
+          ))}
+        </div>
         <button
-          onClick={() => (last ? onDone() : setStep((s) => s + 1))}
-          className="flex-[2] rounded-full bg-accent py-3.5 text-base font-semibold text-accent-ink shadow-[0_8px_30px_rgba(60,255,143,0.3)] active:scale-[0.98]"
+          type="button"
+          onClick={() => (isLast ? onDone() : goToStep(step + 1))}
+          className="h-[52px] w-full rounded-[16px] bg-accent type-body font-semibold text-on-accent"
         >
-          {last ? "Start chatting" : "Continue"} <span aria-hidden>→</span>
+          {isLast ? "Open Iris" : "Next"}
         </button>
       </div>
     </div>
