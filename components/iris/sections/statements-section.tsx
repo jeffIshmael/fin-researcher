@@ -88,7 +88,7 @@ export function StatementsSection({
 
         {generating && (
           <div className="flex items-center gap-3 py-2">
-            <IrisGlyph size={28} state="thinking" surface="bg" ariaLabel="Iris is thinking" />
+            <IrisGlyph size={28} state="thinking" ariaLabel="Iris is thinking" />
             <p className="type-small text-text-muted">Putting your statement together…</p>
           </div>
         )}
@@ -98,7 +98,7 @@ export function StatementsSection({
           {statements.map((s, idx) => (
             <MessageBlockView
               key={`${s.period}-${idx}`}
-              block={{ type: "statement", period: s.period, format: s.format, url: s.url }}
+              block={{ type: "statement", walletAddress: "", period: s.period, format: s.format }}
               cb={{
                 currency,
                 hideAmounts,

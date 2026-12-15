@@ -10,40 +10,30 @@ export function HowIrisKnowsSection({ onBack }: { onBack: () => void }) {
         <div className="rounded-[20px] border border-border bg-surface p-4">
           <h2 className="type-headline text-text">Where the data comes from</h2>
           <p className="type-body mt-2 text-text-muted">
-            Iris reads public blockchain activity for your wallet. Nothing private is ever accessed.
+            I read the public activity of your wallet on Celo. I don&apos;t see your contacts, messages or PIN.
           </p>
         </div>
 
         <div className="rounded-[20px] border border-border bg-surface p-4">
           <h2 className="type-headline text-text">What Iris can and can&apos;t do</h2>
           <p className="type-body mt-2 text-text-muted">
-            I can look, but I can never move your money. Iris explains your activity and flags risks, and never gives
-            investment advice.
+            I can look, but I can never move your money. I explain your activity. I don&apos;t give investment advice.
           </p>
         </div>
 
         <div className="rounded-[20px] border border-border bg-surface p-4">
-          <h2 className="type-headline text-text">What the labels mean</h2>
-          <dl className="mt-3 space-y-2.5 type-small">
-            <div>
-              <dt className="text-text">From the blockchain</dt>
-              <dd className="text-text-muted">Observed directly from public transaction records.</dd>
-            </div>
-            <div>
-              <dt className="text-text">Calculated</dt>
-              <dd className="text-text-muted">Totals and comparisons added up from those records.</dd>
-            </div>
-            <div>
-              <dt className="text-text">Iris&apos;s label</dt>
-              <dd className="text-text-muted">Categories or service names matched by Iris.</dd>
-            </div>
-            <div>
-              <dt className="text-text">Iris&apos;s take</dt>
-              <dd className="text-text-muted">Plain-word summaries written to help you read the numbers.</dd>
-            </div>
-          </dl>
-          <p className="type-small mt-4 border-t border-border pt-3 text-text-muted">
-            Your saved names and past chats are stored on this device. You can delete them anytime in Settings.
+          <h2 className="type-headline text-text">How sure I am</h2>
+          <p className="type-body mt-2 text-text-muted">
+            The amounts come from public records and are added up by code, not guessed. The blockchain shows who and how
+            much, but not why, so I won&apos;t pretend to know what a payment was for.
+          </p>
+        </div>
+
+        <div className="rounded-[20px] border border-border bg-surface p-4">
+          <h2 className="type-headline text-text">What stays on this phone</h2>
+          <p className="type-body mt-2 text-text-muted">
+            The names you give people and your past chats are stored here. You can delete them in Settings. Your questions
+            are sent to an AI service so I can answer them.
           </p>
         </div>
       </div>

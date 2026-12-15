@@ -4,125 +4,190 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { uid } from "@/lib/utils";
 import type { IrisChatMessage, SectionId, TransactionItem } from "@/lib/iris/types";
+import type { WalletScan } from "@/lib/iris/scan";
+import { aliasFor } from "@/lib/iris/alias";
+import { balanceService, STARTER_BALANCE_USD, welcomeBalanceFor } from "@/lib/iris/balance";
+import { fetchScan } from "@/lib/iris/fetch-scan";
 import {
   deleteAllIrisData,
-  dismissWrappedTeaserFor7Days,
-  getCurrency,
+  getCachedScan,
+  getDisplayName,
   getHideAmounts,
-  getLanguage,
-  getLastActiveAt,
   getOnboarded,
   getPastChats,
   getSavedLabels,
   getTheme,
-  isWrappedTeaserDismissed,
   saveChatThread,
   savePersonLabel,
-  setCurrency as persistCurrency,
+  setCachedScan,
+  setDisplayName as persistDisplayName,
   setHideAmounts as persistHideAmounts,
-  setLanguage as persistLanguage,
   setOnboarded,
+  setStorageWallet,
   setTheme as persistTheme,
-  touchLastActiveAt,
 } from "@/lib/iris/storage";
-import { balanceService, WELCOME_BALANCE_USD } from "@/lib/iris/balance";
-import {
-  MOCK_ACTIVITY,
-  MOCK_PEOPLE,
-  MOCK_PERMISSIONS,
-  MOCK_SNAPSHOT,
-  MOCK_WEATHER,
-  MOCK_WRAPPED_2026,
-} from "@/lib/iris/mock-data";
 import { SplashScreen } from "@/components/iris/splash-screen";
-import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
+import { useIrisAuth } from "@/components/iris/privy-provider";
 import { ChatScreen } from "@/components/chat/chat-screen";
 import { MenuDrawer } from "@/components/iris/menu-drawer";
-import { ExplainSheet } from "@/components/iris/sheets/explain-sheet";
-import { NameSheet } from "@/components/iris/sheets/name-sheet";
-import { AddFundsSheet } from "@/components/iris/sheets/add-funds-sheet";
-import { SnapshotSection } from "@/components/iris/sections/snapshot-section";
-import { PeopleSection } from "@/components/iris/sections/people-section";
-import { ActivitySection } from "@/components/iris/sections/activity-section";
-import { MyMonthSection } from "@/components/iris/sections/my-month-section";
-import { SafetySection } from "@/components/iris/sections/safety-section";
-import { StatementsSection } from "@/components/iris/sections/statements-section";
-import { PastChatsSection } from "@/components/iris/sections/past-chats-section";
-import { SettingsSection } from "@/components/iris/sections/settings-section";
-import { HowIrisKnowsSection } from "@/components/iris/sections/how-iris-knows-section";
 
-const WrappedViewer = dynamic(
-  () => import("@/components/iris/wrapped-viewer").then((m) => m.WrappedViewer),
+// Loaded when first needed, so the chat opens fast on slow networks.
+const OnboardingFlow = dynamic(() => import("@/components/onboarding/onboarding-flow").then((m) => m.OnboardingFlow), { ssr: false });
+const FirstScan = dynamic(() => import("@/components/onboarding/first-scan").then((m) => m.FirstScan), { ssr: false });
+const AuthScreen = dynamic(() => import("@/components/iris/auth-screen").then((m) => m.AuthScreen), { ssr: false });
+const WrappedViewer = dynamic(() => import("@/components/iris/wrapped-viewer").then((m) => m.WrappedViewer), { ssr: false });
+const AddFundsSheet = dynamic(() => import("@/components/iris/sheets/add-funds-sheet").then((m) => m.AddFundsSheet), { ssr: false });
+const ExplainSheet = dynamic(() => import("@/components/iris/sheets/explain-sheet").then((m) => m.ExplainSheet), { ssr: false });
+const NameSheet = dynamic(() => import("@/components/iris/sheets/name-sheet").then((m) => m.NameSheet), { ssr: false });
+const PastChatsSection = dynamic(() => import("@/components/iris/sections/past-chats-section").then((m) => m.PastChatsSection), { ssr: false });
+const SettingsSection = dynamic(() => import("@/components/iris/sections/settings-section").then((m) => m.SettingsSection), { ssr: false });
+const HowIrisKnowsSection = dynamic(
+  () => import("@/components/iris/sections/how-iris-knows-section").then((m) => m.HowIrisKnowsSection),
   { ssr: false },
 );
 
+/** Wallet activity is refreshed quietly when the last look is older than this. */
+const RESCAN_AFTER_MS = 6 * 60 * 60 * 1000;
+
 export function AppShell() {
+  const auth = useIrisAuth();
   const [hydrated, setHydrated] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
-
-  const [chatId, setChatId] = useState("session-initial");
-  const [messages, setMessages] = useState<IrisChatMessage[]>([]);
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
-
-  const [balanceUsd, setBalanceUsd] = useState(WELCOME_BALANCE_USD);
   const [hideAmounts, setHideAmounts] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [currency, setCurrency] = useState("USD");
-  const [language, setLanguage] = useState("en");
-  const [labels, setLabels] = useState<Record<string, string>>({});
-  const [wrappedDismissed, setWrappedDismissed] = useState(false);
+
+  useEffect(() => {
+    const saved = getTheme();
+    document.documentElement.dataset.theme = saved;
+    // One pass after mount, because these live in browser storage.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTheme(saved);
+    setShowOnboarding(!getOnboarded());
+    setHideAmounts(getHideAmounts());
+    setHydrated(true);
+  }, []);
+
+  const onSplashDone = useCallback(() => setSplashDone(true), []);
+
+  function toggleHideAmounts() {
+    persistHideAmounts(!hideAmounts);
+    setHideAmounts(!hideAmounts);
+  }
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    persistTheme(next);
+    document.documentElement.dataset.theme = next;
+    setTheme(next);
+  }
+
+  let screen;
+  if (!splashDone) screen = <SplashScreen ready={hydrated && auth.ready} onDone={onSplashDone} />;
+  else if (showOnboarding && auth.environment === "browser") {
+    screen = (
+      <OnboardingFlow
+        onDone={() => {
+          setOnboarded();
+          setShowOnboarding(false);
+        }}
+      />
+    );
+  } else if (!auth.authenticated) {
+    screen = <AuthScreen environment={auth.environment} configured={auth.configured} settingUp={auth.settingUp} onSignIn={auth.login} onCreateWallet={auth.createWallet} onSignOut={auth.logout} />;
+  } else {
+    // Keyed by wallet: switching wallets starts clean with that wallet's own balance, names and chats.
+    screen = (
+      <SignedIn
+        key={auth.walletAddress.toLowerCase()}
+        walletAddress={auth.walletAddress}
+        inMiniPay={auth.environment === "minipay"}
+        onSignOut={auth.environment === "browser" ? () => void auth.logout() : undefined}
+        hideAmounts={hideAmounts}
+        onToggleHideAmounts={toggleHideAmounts}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+    );
+  }
+
+  return (
+    <main className="flex min-h-dvh w-full justify-center bg-bg">
+      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-bg min-[431px]:border-x min-[431px]:border-border">
+        {screen}
+      </div>
+    </main>
+  );
+}
+
+function SignedIn({
+  walletAddress,
+  inMiniPay,
+  onSignOut,
+  hideAmounts,
+  onToggleHideAmounts,
+  theme,
+  onToggleTheme,
+}: {
+  walletAddress: string;
+  inMiniPay: boolean;
+  onSignOut?: () => void;
+  hideAmounts: boolean;
+  onToggleHideAmounts: () => void;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
+}) {
+  // This only ever renders in the browser, after the splash, so storage is safe to read here.
+  const [saved] = useState(() => {
+    setStorageWallet(walletAddress);
+    return { scan: getCachedScan(), labels: getSavedLabels(), name: getDisplayName() };
+  });
+  const [scan, setScan] = useState<WalletScan | null>(saved.scan);
+  const [introDone, setIntroDone] = useState(saved.scan !== null);
+  const [labels, setLabels] = useState(saved.labels);
+  const [displayName, setDisplayName] = useState(saved.name);
+  const [balanceUsd, setBalanceUsd] = useState(STARTER_BALANCE_USD);
+
+  const [chatId, setChatId] = useState(uid);
+  const [messages, setMessages] = useState<IrisChatMessage[]>([]);
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId | null>(null);
   const [wrappedOpen, setWrappedOpen] = useState(false);
-
   const [explainTx, setExplainTx] = useState<TransactionItem | null>(null);
   const [namingAddress, setNamingAddress] = useState<string | null>(null);
   const [addFundsOpen, setAddFundsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const rememberScan = useCallback(
+    (next: WalletScan) => {
+      setCachedScan(next);
+      setScan(next);
+      // Given once per wallet; later scans leave the balance alone.
+      void balanceService.grantWelcome(walletAddress, welcomeBalanceFor(next)).then(setBalanceUsd);
+    },
+    [walletAddress],
+  );
+
   useEffect(() => {
-    const lang = getLanguage();
-    document.documentElement.lang = lang;
-    const savedTheme = getTheme();
-    document.documentElement.dataset.theme = savedTheme;
+    void balanceService.getBalance(walletAddress).then(setBalanceUsd);
+  }, [walletAddress]);
 
-    const last = getLastActiveAt();
-    touchLastActiveAt();
-
-    let cancelled = false;
-    balanceService.getBalance().then((bal) => {
-      if (cancelled) return;
-      setShowOnboarding(!getOnboarded());
-      setHideAmounts(getHideAmounts());
-      setTheme(savedTheme);
-      setCurrency(getCurrency());
-      setLanguage(lang);
-      setLabels(getSavedLabels());
-      setWrappedDismissed(isWrappedTeaserDismissed());
-      if (last && Date.now() - last > 6 * 60 * 60 * 1000) {
-        setMessages([]);
-        setChatId(uid());
-      }
-      setBalanceUsd(bal);
-      setHydrated(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Save chat thread locally whenever messages update
   useEffect(() => {
-    if (!hydrated || messages.length === 0) return;
-    saveChatThread(chatId, messages);
-    touchLastActiveAt();
-  }, [chatId, messages, hydrated]);
+    if (!saved.scan || Date.now() - saved.scan.scannedAt < RESCAN_AFTER_MS) return;
+    const controller = new AbortController();
+    fetchScan(walletAddress, controller.signal)
+      .then(rememberScan)
+      .catch(() => {
+        /* keep showing the last look */
+      });
+    return () => controller.abort();
+  }, [saved, walletAddress, rememberScan]);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
+  useEffect(() => {
+    if (messages.length > 0) saveChatThread(chatId, messages);
+  }, [chatId, messages]);
 
   useEffect(() => {
     if (!toast) return;
@@ -130,244 +195,166 @@ export function AppShell() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  function handleCompleteOnboarding() {
-    setOnboarded();
-    setShowOnboarding(false);
-  }
+  const clearPendingPrompt = useCallback(() => setPendingPrompt(null), []);
 
-  function handleToggleHideAmounts() {
-    setHideAmounts((prev) => {
-      const next = !prev;
-      persistHideAmounts(next);
-      return next;
-    });
-  }
-
-  function handleToggleTheme() {
-    setTheme((prev) => {
-      const next = prev === "dark" ? "light" : "dark";
-      persistTheme(next);
-      document.documentElement.dataset.theme = next;
-      return next;
-    });
-  }
-
-  function handleSaveLabel(address: string, label: string) {
-    const next = savePersonLabel(address, label);
-    setLabels(next);
-  }
-
-  function handleSelectSection(id: SectionId) {
-    if (id === "wrapped") {
-      setWrappedOpen(true);
-      return;
-    }
-    setActiveSection(id);
-  }
-
-  function handleDeleteData() {
-    deleteAllIrisData();
-    setLabels({});
+  function startNewChat() {
     setMessages([]);
     setChatId(uid());
-    setActiveSection(null);
-    showToast("Your saved names and chats were deleted.");
+  }
+
+  async function copyAddress() {
+    try {
+      await navigator.clipboard.writeText(walletAddress);
+      setToast("Address copied");
+    } catch {
+      setToast("Couldn't copy the address");
+    }
+  }
+
+  if (!introDone) {
+    return (
+      <FirstScan
+        walletAddress={walletAddress}
+        introduce={inMiniPay}
+        hideAmounts={hideAmounts}
+        onScanned={rememberScan}
+        onStart={(question) => {
+          if (question) setPendingPrompt(question);
+          setIntroDone(true);
+        }}
+      />
+    );
   }
 
   return (
-    <main className="flex min-h-dvh w-full justify-center bg-bg">
-      <div className="relative flex h-dvh w-full min-w-[360px] max-w-[430px] flex-col overflow-hidden bg-bg min-[431px]:border-x min-[431px]:border-border">
-        {!splashDone && (
-          <SplashScreen ready={hydrated} onDone={() => setSplashDone(true)} />
-        )}
+    <>
+      <ChatScreen
+        key={chatId}
+        messages={messages}
+        setMessages={setMessages}
+        scan={scan}
+        name={displayName || aliasFor(walletAddress)}
+        balanceUsd={balanceUsd}
+        walletAddress={walletAddress}
+        currency="USD"
+        language="en"
+        hideAmounts={hideAmounts}
+        labels={labels}
+        onOpenMenu={() => setMenuOpen(true)}
+        onNewChat={startNewChat}
+        onPastChats={() => setActiveSection("past-chats")}
+        onExplainTx={setExplainTx}
+        onNamePerson={setNamingAddress}
+        onOpenSafety={() => setPendingPrompt("Is my wallet safe?")}
+        onAddFunds={() => setAddFundsOpen(true)}
+        onOpenWrapped={() => setWrappedOpen(true)}
+        onToast={setToast}
+        pendingPrompt={pendingPrompt}
+        onClearPendingPrompt={clearPendingPrompt}
+      />
 
-        {splashDone && showOnboarding && (
-          <OnboardingFlow onDone={handleCompleteOnboarding} />
-        )}
-
-        {splashDone && !showOnboarding && (
-          <>
-            <ChatScreen
-              messages={messages}
-              setMessages={setMessages}
-              weather={MOCK_WEATHER}
-              balanceUsd={balanceUsd}
-              currency={currency}
-              language={language}
-              hideAmounts={hideAmounts}
-              theme={theme}
-              labels={labels}
-              wrappedDismissed={wrappedDismissed}
-              onToggleHideAmounts={handleToggleHideAmounts}
-              onToggleTheme={handleToggleTheme}
-              onOpenMenu={() => setMenuOpen(true)}
-              onExplainTx={(tx) => setExplainTx(tx)}
-              onNamePerson={(addr) => setNamingAddress(addr)}
-              onOpenSafety={() => setActiveSection("safety")}
-              onAddFunds={() => setAddFundsOpen(true)}
-              onOpenWrapped={() => setWrappedOpen(true)}
-              onDismissWrapped={() => {
-                dismissWrappedTeaserFor7Days();
-                setWrappedDismissed(true);
-              }}
-              onToast={showToast}
-              pendingPrompt={pendingPrompt}
-              onClearPendingPrompt={() => setPendingPrompt(null)}
-            />
-
-            {activeSection && (
-              <div className="absolute inset-0 z-30 bg-bg">
-                {activeSection === "snapshot" && (
-                  <SnapshotSection
-                    data={MOCK_SNAPSHOT}
-                    currency={currency}
-                    hideAmounts={hideAmounts}
-                    onBack={() => setActiveSection(null)}
-                  />
-                )}
-                {activeSection === "people" && (
-                  <PeopleSection
-                    people={MOCK_PEOPLE}
-                    labels={labels}
-                    currency={currency}
-                    hideAmounts={hideAmounts}
-                    onNamePerson={(addr) => setNamingAddress(addr)}
-                    onBack={() => setActiveSection(null)}
-                  />
-                )}
-                {activeSection === "activity" && (
-                  <ActivitySection
-                    items={MOCK_ACTIVITY}
-                    labels={labels}
-                    currency={currency}
-                    hideAmounts={hideAmounts}
-                    onExplainTx={(tx) => setExplainTx(tx)}
-                    onBack={() => setActiveSection(null)}
-                  />
-                )}
-                {activeSection === "my-month" && (
-                  <MyMonthSection
-                    currency={currency}
-                    hideAmounts={hideAmounts}
-                    onOpenWrapped={() => setWrappedOpen(true)}
-                    onBack={() => setActiveSection(null)}
-                  />
-                )}
-                {activeSection === "safety" && (
-                  <SafetySection
-                    permissions={MOCK_PERMISSIONS}
-                    onBack={() => setActiveSection(null)}
-                    onToast={showToast}
-                  />
-                )}
-                {activeSection === "statements" && (
-                  <StatementsSection
-                    currency={currency}
-                    hideAmounts={hideAmounts}
-                    labels={labels}
-                    onBack={() => setActiveSection(null)}
-                    onToast={showToast}
-                  />
-                )}
-                {activeSection === "past-chats" && (
-                  <PastChatsSection
-                    chats={getPastChats()}
-                    onSelectChat={(chat) => {
-                      setChatId(chat.id);
-                      setMessages(chat.messages);
-                      setActiveSection(null);
-                    }}
-                    onBack={() => setActiveSection(null)}
-                  />
-                )}
-                {activeSection === "settings" && (
-                  <SettingsSection
-                    language={language}
-                    currency={currency}
-                    hideAmounts={hideAmounts}
-                    onChangeLanguage={(lang) => {
-                      setLanguage(lang);
-                      persistLanguage(lang);
-                      document.documentElement.lang = lang;
-                    }}
-                    onChangeCurrency={(cur) => {
-                      setCurrency(cur);
-                      persistCurrency(cur);
-                    }}
-                    onToggleHideAmounts={handleToggleHideAmounts}
-                    onDeleteData={handleDeleteData}
-                    onBack={() => setActiveSection(null)}
-                  />
-                )}
-                {activeSection === "how-iris-knows" && (
-                  <HowIrisKnowsSection onBack={() => setActiveSection(null)} />
-                )}
-              </div>
-            )}
-
-            <MenuDrawer
-              open={menuOpen}
-              activeSection={activeSection}
-              balanceUsd={balanceUsd}
-              currency={currency}
-              hideAmounts={hideAmounts}
-              onClose={() => setMenuOpen(false)}
-              onSelectSection={handleSelectSection}
-              onAddFunds={() => setAddFundsOpen(true)}
-            />
-
-            <ExplainSheet
-              tx={explainTx}
-              labels={labels}
-              currency={currency}
-              hideAmounts={hideAmounts}
-              onClose={() => setExplainTx(null)}
-              onAskIris={(tx) => {
+      {activeSection && (
+        <div className="absolute inset-0 z-30 bg-bg">
+          {activeSection === "past-chats" && (
+            <PastChatsSection
+              chats={getPastChats()}
+              onSelectChat={(chat) => {
+                setChatId(chat.id);
+                setMessages(chat.messages);
                 setActiveSection(null);
-                setPendingPrompt(`Explain transaction ${tx.hash}`);
               }}
+              onBack={() => setActiveSection(null)}
             />
-
-            <NameSheet
-              address={namingAddress}
-              initialLabel={namingAddress ? labels[namingAddress.toLowerCase()] : undefined}
-              onClose={() => setNamingAddress(null)}
-              onSave={handleSaveLabel}
-            />
-
-            <AddFundsSheet
-              open={addFundsOpen}
-              currency={currency}
+          )}
+          {activeSection === "settings" && (
+            <SettingsSection
+              displayName={displayName}
+              generatedName={aliasFor(walletAddress)}
+              theme={theme}
               hideAmounts={hideAmounts}
-              onClose={() => setAddFundsOpen(false)}
-              onSuccess={(newBal) => setBalanceUsd(newBal)}
+              onChangeName={(name) => {
+                persistDisplayName(name);
+                setDisplayName(getDisplayName());
+              }}
+              onToggleTheme={onToggleTheme}
+              onToggleHideAmounts={onToggleHideAmounts}
+              onCopyAddress={inMiniPay ? undefined : () => void copyAddress()}
+              onDeleteData={() => {
+                deleteAllIrisData();
+                setLabels({});
+                setDisplayName("");
+                startNewChat();
+                setActiveSection(null);
+                setToast("Deleted");
+              }}
+              onSignOut={onSignOut}
+              onBack={() => setActiveSection(null)}
             />
+          )}
+          {activeSection === "how-iris-knows" && <HowIrisKnowsSection onBack={() => setActiveSection(null)} />}
+        </div>
+      )}
 
-            {wrappedOpen && (
-              <WrappedViewer
-                data={MOCK_WRAPPED_2026}
-                labels={labels}
-                currency={currency}
-                globalHideAmounts={hideAmounts}
-                onNamePerson={(addr) => setNamingAddress(addr)}
-                onClose={() => setWrappedOpen(false)}
-                onToast={showToast}
-              />
-            )}
+      <MenuDrawer
+        open={menuOpen}
+        balanceUsd={balanceUsd}
+        hideAmounts={hideAmounts}
+        walletAddress={walletAddress}
+        displayName={displayName}
+        onClose={() => setMenuOpen(false)}
+        onNewChat={startNewChat}
+        onSelectSection={(id) => (id === "wrapped" ? setWrappedOpen(true) : setActiveSection(id))}
+        onAddFunds={() => setAddFundsOpen(true)}
+      />
 
-            {toast && (
-              <div
-                role="status"
-                className="pointer-events-none absolute bottom-20 left-4 right-4 z-50 flex justify-center"
-              >
-                <div className="rounded-[16px] border border-border bg-surface px-4 py-2.5 type-small text-text">
-                  {toast}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </main>
+      {explainTx && (
+        <ExplainSheet
+          tx={explainTx}
+          labels={labels}
+          currency="USD"
+          hideAmounts={hideAmounts}
+          onClose={() => setExplainTx(null)}
+          onAskIris={(tx) => setPendingPrompt(`Explain transaction ${tx.hash}`)}
+        />
+      )}
+
+      {addFundsOpen && (
+        <AddFundsSheet
+          open
+          walletAddress={walletAddress}
+          currentBalanceUsd={balanceUsd}
+          currency="USD"
+          hideAmounts={hideAmounts}
+          onClose={() => setAddFundsOpen(false)}
+          onSuccess={setBalanceUsd}
+        />
+      )}
+
+      {wrappedOpen && (
+        <WrappedViewer
+          walletAddress={walletAddress}
+          labels={labels}
+          hideAmounts={hideAmounts}
+          onNamePerson={setNamingAddress}
+          onClose={() => setWrappedOpen(false)}
+          onToast={setToast}
+        />
+      )}
+
+      {namingAddress && (
+        <NameSheet
+          address={namingAddress}
+          initialLabel={labels[namingAddress.toLowerCase()]}
+          onClose={() => setNamingAddress(null)}
+          onSave={(address, label) => setLabels(savePersonLabel(address, label))}
+        />
+      )}
+
+      {toast && (
+        <div role="status" className="pointer-events-none absolute bottom-24 left-4 right-4 z-50 flex justify-center">
+          <p className="iris-line-in rounded-full bg-accent px-4 py-2.5 type-small text-on-accent">{toast}</p>
+        </div>
+      )}
+    </>
   );
 }

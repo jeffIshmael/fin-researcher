@@ -1,8 +1,10 @@
 "use client";
 
 import type { IrisBlock, PersonItem, TransactionItem } from "@/lib/iris/types";
-import { formatMoney, resolvePersonLabel } from "@/lib/iris/adapter";
-import { IconArrowDown, IconArrowUp, IconClose, IconDocument } from "@/components/iris/icons";
+import { formatFee, formatMoney, resolvePersonLabel } from "@/lib/iris/adapter";
+import { nameFor } from "@/lib/iris/alias";
+import { IconArrowDown, IconArrowUp } from "@/components/iris/icons";
+import { StatementCard } from "@/components/iris/blocks/statement-cards";
 
 interface BlockCallbacks {
   currency: string;
@@ -13,8 +15,93 @@ interface BlockCallbacks {
   onOpenSafety: () => void;
   onAddFunds: () => void;
   onOpenWrapped: () => void;
-  onDismissWrapped?: () => void;
   onToast: (msg: string) => void;
+}
+
+const CARD = "rounded-[20px] bg-surface p-4";
+
+function Amount({ value, hide, className = "" }: { value: number; hide: boolean; className?: string }) {
+  return (
+    <span className={`tabular-nums ${className}`} aria-label={hide ? "amount hidden" : undefined}>
+      {formatMoney(value, "USD", hide)}
+    </span>
+  );
+}
+
+/** A ranked row: name, amount and a bar sized against the biggest row. */
+function RankRow({
+  label,
+  note,
+  value,
+  max,
+  hide,
+  first,
+  action,
+}: {
+  label: string;
+  note?: string;
+  value: number;
+  max: number;
+  hide: boolean;
+  first: boolean;
+  action?: React.ReactNode;
+}) {
+  return (
+    <li>
+      <div className="flex min-h-8 items-center gap-3">
+        <span className="min-w-0 flex-1 truncate type-body text-text">
+          {label}
+          {note && <span className="type-small text-text-muted"> {note}</span>}
+        </span>
+        {action}
+        <Amount value={value} hide={hide} className={`type-body ${first ? "font-semibold text-text" : "text-text-muted"}`} />
+      </div>
+      {/* The bar would give the proportions away, so it goes when amounts are hidden. */}
+      {!hide && (
+        <div
+          className={`iris-bar mt-1 h-1.5 rounded-full ${first ? "bg-accent" : "bg-border"}`}
+          style={{ width: `${Math.max(3, (value / max) * 100)}%` }}
+        />
+      )}
+    </li>
+  );
+}
+
+/** Money in against money out, as one bar split between the two. */
+export function FlowCard({ received, sent, period, hideAmounts }: { received: number; sent: number; period: string; hideAmounts: boolean }) {
+  const total = received + sent;
+  const net = received - sent;
+  return (
+    <div className={CARD}>
+      <p className="type-small text-text-muted">{period}</p>
+      {!hideAmounts && total > 0 && (
+        <div className="mt-3 flex h-2.5 gap-1" aria-hidden>
+          {received > 0 && <div className="iris-bar rounded-full bg-in" style={{ flexGrow: received }} />}
+          {sent > 0 && <div className="iris-bar rounded-full bg-out" style={{ flexGrow: sent }} />}
+        </div>
+      )}
+      <dl className="mt-3 flex justify-between gap-3">
+        <div>
+          <dt className="type-small text-text-muted">In</dt>
+          <dd className="type-headline text-in">
+            <Amount value={received} hide={hideAmounts} />
+          </dd>
+        </div>
+        <div>
+          <dt className="type-small text-text-muted">Out</dt>
+          <dd className="type-headline text-out">
+            <Amount value={sent} hide={hideAmounts} />
+          </dd>
+        </div>
+        <div className="text-right">
+          <dt className="type-small text-text-muted">{net >= 0 ? "Kept" : "Over by"}</dt>
+          <dd className="type-headline text-text">
+            <Amount value={net} hide={hideAmounts} />
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
 }
 
 export function StatTilesCard({
@@ -100,55 +187,44 @@ export function TransactionRowCard({
 
 export function PeopleCard({
   people,
-  currency,
   hideAmounts,
   labels,
   onNamePerson,
 }: {
   people: PersonItem[];
-  currency: string;
   hideAmounts: boolean;
   labels: Record<string, string>;
   onNamePerson: (address: string) => void;
 }) {
+  const max = Math.max(...people.map((p) => p.volume), 0.01);
   return (
-    <div className="rounded-[20px] border border-border bg-surface p-4">
-      <ul className="divide-y divide-border">
-        {people.slice(0, 5).map((p) => {
-          const label = resolvePersonLabel(p.address, p.label, labels);
-          const isUnnamed = label === "New contact";
-          const initial = label.charAt(0).toUpperCase();
-          return (
-            <li key={p.address} className="flex min-h-[52px] items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg type-small font-semibold text-accent">
-                {initial}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="type-body truncate text-text">{label}</p>
-                {p.isService && <p className="type-caption text-text-muted">Service</p>}
-              </div>
-              <div className="flex shrink-0 items-center gap-3">
-                {isUnnamed && (
-                  <button
-                    type="button"
-                    onClick={() => onNamePerson(p.address)}
-                    className="min-h-[44px] px-1 type-small text-accent-2"
-                  >
-                    Name
-                  </button>
-                )}
-                <span
-                  className="type-body tabular-nums text-text"
-                  aria-label={hideAmounts ? "amount hidden" : undefined}
+    <ul className={`${CARD} space-y-3`}>
+      {people.slice(0, 5).map((p, i) => {
+        const named = Boolean(labels[p.address.toLowerCase()] || p.label);
+        return (
+          <RankRow
+            key={p.address}
+            label={resolvePersonLabel(p.address, p.label, labels)}
+            note={p.kind === "app" ? "app" : undefined}
+            value={p.volume}
+            max={max}
+            hide={hideAmounts}
+            first={i === 0}
+            action={
+              !named && p.kind !== "app" ? (
+                <button
+                  type="button"
+                  onClick={() => onNamePerson(p.address)}
+                  className="-my-2 min-h-11 shrink-0 px-2 type-small text-accent"
                 >
-                  {formatMoney(p.volume, currency, hideAmounts)}
-                </span>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+                  Name
+                </button>
+              ) : undefined
+            }
+          />
+        );
+      })}
+    </ul>
   );
 }
 
@@ -156,32 +232,37 @@ export function BarChartCard({
   title,
   bars,
   caption,
+  hideAmounts = false,
+  money = true,
 }: {
   title: string;
   bars: { label: string; value: number; highlight?: boolean }[];
   caption?: string;
+  hideAmounts?: boolean;
+  money?: boolean;
 }) {
-  const max = Math.max(...bars.map((b) => b.value), 1);
+  const max = Math.max(...bars.map((b) => b.value), 0.01);
+  // With many bars the numbers would collide, so only the tallest is labelled.
+  const peak = bars.findIndex((b) => b.value === max);
+  const show = (v: number) => (hideAmounts ? "" : money ? `$${v >= 10 ? Math.round(v) : v.toFixed(v > 0 ? 1 : 0)}` : String(v));
 
   return (
-    <div className="rounded-[20px] border border-border bg-surface p-4">
-      <p className="type-headline text-text">{title}</p>
-      <div className="mt-4 flex h-[140px] items-end gap-2 border-b border-border pb-2">
-        {bars.map((b, idx) => {
-          const pct = Math.max(8, Math.round((b.value / max) * 100));
-          return (
-            <div key={`${b.label}-${idx}`} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
-              <div
-                className={`w-full rounded-t-[4px] ${b.highlight ? "bg-accent" : "bg-accent-2"}`}
-                style={{ height: `${pct}%` }}
-              />
-            </div>
-          );
-        })}
+    <div className={CARD}>
+      {title && <p className="type-small text-text-muted">{title}</p>}
+      <div className="mt-3 flex h-[132px] items-end gap-2">
+        {bars.map((b, i) => (
+          <div key={`${b.label}-${i}`} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
+            <span className="whitespace-nowrap type-caption tabular-nums text-text-muted">{bars.length <= 7 || i === peak ? show(b.value) : ""}</span>
+            <div
+              className={`w-full rounded-[4px] ${b.highlight ? "bg-accent" : "bg-border"}`}
+              style={{ height: hideAmounts ? "30%" : `${Math.max(2, (b.value / max) * 82)}%` }}
+            />
+          </div>
+        ))}
       </div>
-      <div className="mt-1.5 flex gap-2">
-        {bars.map((b, idx) => (
-          <span key={`${b.label}-lbl-${idx}`} className="flex-1 text-center type-caption text-text-muted">
+      <div className="mt-2 flex gap-2">
+        {bars.map((b, i) => (
+          <span key={`${b.label}-label-${i}`} className="min-w-0 flex-1 text-center type-caption text-text-muted">
             {b.label}
           </span>
         ))}
@@ -195,72 +276,21 @@ export function ComparisonCard({
   current,
   previous,
   sentence,
-  currency,
   hideAmounts,
 }: {
   current: { label: string; value: number };
   previous: { label: string; value: number };
   sentence: string;
-  currency: string;
   hideAmounts: boolean;
 }) {
+  const max = Math.max(current.value, previous.value, 0.01);
   return (
-    <div className="rounded-[20px] border border-border bg-surface p-4">
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <p className="type-caption text-text-muted">{current.label}</p>
-          <p className="type-title mt-1 tabular-nums text-text" aria-label={hideAmounts ? "amount hidden" : undefined}>
-            {formatMoney(current.value, currency, hideAmounts)}
-          </p>
-        </div>
-        <div>
-          <p className="type-caption text-text-muted">{previous.label}</p>
-          <p className="type-title mt-1 tabular-nums text-text-muted" aria-label={hideAmounts ? "amount hidden" : undefined}>
-            {formatMoney(previous.value, currency, hideAmounts)}
-          </p>
-        </div>
-      </div>
-      <p className="type-body mt-3 text-text">{sentence}</p>
-    </div>
-  );
-}
-
-export function WrappedTeaserCard({
-  onOpen,
-  onDismiss,
-}: {
-  onOpen: () => void;
-  onDismiss?: () => void;
-}) {
-  return (
-    <div
-      className="relative overflow-hidden rounded-[20px] border border-accent/40 bg-surface p-4"
-      style={{
-        backgroundImage:
-          "radial-gradient(circle at 92% 18%, color-mix(in srgb, var(--accent) 22%, transparent) 0%, transparent 48%), radial-gradient(circle at 12% 88%, color-mix(in srgb, var(--accent-2) 16%, transparent) 0%, transparent 42%), repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, transparent) 0px, color-mix(in srgb, var(--accent) 6%, transparent) 2px, transparent 2px, transparent 14px)",
-      }}
-    >
-      {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Hide 2026 Wrapped teaser"
-          className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full text-text-muted"
-        >
-          <IconClose />
-        </button>
-      )}
-      <div className="pr-8">
-        <p className="type-headline text-text">Your 2026 Wrapped is ready</p>
-        <p className="type-small mt-0.5 text-text-muted">See your year in money.</p>
-        <button
-          type="button"
-          onClick={onOpen}
-          className="mt-3 h-11 rounded-[16px] bg-accent px-4 type-small font-semibold text-on-accent"
-        >
-          Open
-        </button>
-      </div>
+    <div className={CARD}>
+      <p className="type-small text-text-muted">{hideAmounts ? "What you sent" : sentence}</p>
+      <ul className="mt-2 space-y-3">
+        <RankRow label={current.label} value={current.value} max={max} hide={hideAmounts} first />
+        <RankRow label={previous.label} value={previous.value} max={max} hide={hideAmounts} first={false} />
+      </ul>
     </div>
   );
 }
@@ -269,6 +299,104 @@ export function MessageBlockView({ block, cb }: { block: IrisBlock; cb: BlockCal
   switch (block.type) {
     case "text":
       return <p className="type-body text-text">{block.text}</p>;
+    case "flow":
+      return <FlowCard received={block.received} sent={block.sent} period={block.period} hideAmounts={cb.hideAmounts} />;
+    case "breakdown": {
+      const max = Math.max(...block.rows.map((r) => r.value), 0.01);
+      return (
+        <div className={CARD}>
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="type-small text-text-muted">{block.title}</p>
+            {block.total !== null && <Amount value={block.total} hide={cb.hideAmounts} className="type-headline text-text" />}
+          </div>
+          <ul className="mt-2 space-y-3">
+            {block.rows.map((r, i) => (
+              <RankRow
+                key={`${r.address ?? r.label}-${i}`}
+                label={r.address ? nameFor(r.address, cb.labels) : r.label}
+                value={r.value}
+                max={max}
+                hide={cb.hideAmounts}
+                first={i === 0}
+              />
+            ))}
+          </ul>
+        </div>
+      );
+    }
+    case "fees":
+      return (
+        <div className={CARD}>
+          <p className="type-small text-text-muted">Network fees, {block.period.charAt(0).toLowerCase() + block.period.slice(1)}</p>
+          <p className="type-title mt-1 tabular-nums text-text">{formatFee(block.total, cb.hideAmounts)}</p>
+          <dl className="mt-3 flex justify-between gap-3 border-t border-border pt-3">
+            <div>
+              <dt className="type-small text-text-muted">Transactions</dt>
+              <dd className="type-body font-semibold tabular-nums text-text">{block.transactions}</dd>
+            </div>
+            <div>
+              <dt className="type-small text-text-muted">Each, on average</dt>
+              <dd className="type-body font-semibold tabular-nums text-text">{formatFee(block.average, cb.hideAmounts)}</dd>
+            </div>
+            {block.percentOfSent !== null && (
+              <div className="text-right">
+                <dt className="type-small text-text-muted">Of what you sent</dt>
+                <dd className="type-body font-semibold tabular-nums text-text">
+                  {block.percentOfSent < 0.01 ? "under 0.01%" : `${block.percentOfSent}%`}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
+      );
+    case "payments":
+      return (
+        <ul className={`${CARD} divide-y divide-border !py-1`}>
+          {block.items.map((p, i) => (
+            <li key={i} className="flex min-h-15 items-center gap-3 py-2.5">
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg ${p.direction === "in" ? "text-in" : "text-out"}`}>
+                {p.direction === "in" ? <IconArrowDown /> : <IconArrowUp />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate type-body text-text">{resolvePersonLabel(p.address, p.name ?? undefined, cb.labels)}</span>
+                <span className="block type-small text-text-muted">
+                  {new Date(p.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  {p.swap && ", swap"}
+                </span>
+              </span>
+              <span className="shrink-0 type-body font-semibold tabular-nums text-text">
+                {p.usd !== null
+                  ? formatMoney(p.usd, "USD", cb.hideAmounts)
+                  : cb.hideAmounts
+                    ? "••••"
+                    : `${p.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${p.token}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      );
+    case "recurring":
+      return (
+        <ul className={`${CARD} divide-y divide-border !py-1`}>
+          {block.items.map((r, i) => (
+            <li key={i} className="flex min-h-15 items-center justify-between gap-3 py-2.5">
+              <span className="min-w-0">
+                <span className="block truncate type-body text-text">{resolvePersonLabel(r.address, r.name ?? undefined, cb.labels)}</span>
+                <span className="block type-small text-text-muted">
+                  {r.rhythm.charAt(0).toUpperCase() + r.rhythm.slice(1)},{" "}
+                  {r.next
+                    ? `next around ${new Date(`${r.next}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`
+                    : "seems to have stopped"}
+                </span>
+              </span>
+              <span className={`shrink-0 text-right type-body font-semibold tabular-nums ${r.direction === "in" ? "text-in" : "text-text"}`}>
+                {!r.sameAmount && <span className="type-small font-medium text-text-muted">about </span>}
+                {formatMoney(r.usd, "USD", cb.hideAmounts)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      );
     case "stat_tiles":
       return <StatTilesCard tiles={block.tiles} currency={cb.currency} hideAmounts={cb.hideAmounts} />;
     case "transaction":
@@ -285,21 +413,19 @@ export function MessageBlockView({ block, cb }: { block: IrisBlock; cb: BlockCal
       return (
         <PeopleCard
           people={block.people}
-          currency={cb.currency}
           hideAmounts={cb.hideAmounts}
           labels={cb.labels}
           onNamePerson={cb.onNamePerson}
         />
       );
     case "bar_chart":
-      return <BarChartCard title={block.title} bars={block.bars} caption={block.caption} />;
+      return <BarChartCard title={block.title} bars={block.bars} caption={block.caption} hideAmounts={cb.hideAmounts} />;
     case "comparison":
       return (
         <ComparisonCard
           current={block.current}
           previous={block.previous}
           sentence={block.sentence}
-          currency={cb.currency}
           hideAmounts={cb.hideAmounts}
         />
       );
@@ -318,50 +444,12 @@ export function MessageBlockView({ block, cb }: { block: IrisBlock; cb: BlockCal
         </div>
       );
     case "statement":
-      return (
-        <div className="rounded-[20px] border border-border bg-surface p-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-bg text-accent-2">
-              <IconDocument />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="type-body font-semibold text-text">Statement, {block.period}</p>
-              <p className="type-caption text-text-muted">{block.format.toUpperCase()}</p>
-            </div>
-          </div>
-          <div className="mt-3 flex gap-2">
-            <a
-              href={block.url}
-              download={`iris-statement.${block.format}`}
-              className="flex h-11 flex-1 items-center justify-center rounded-[16px] bg-accent type-small font-semibold text-on-accent"
-            >
-              Download
-            </a>
-            <button
-              type="button"
-              onClick={async () => {
-                if (typeof navigator !== "undefined" && navigator.share) {
-                  try {
-                    await navigator.share({ title: `Statement, ${block.period}`, url: block.url });
-                    return;
-                  } catch {
-                    /* fallback */
-                  }
-                }
-                cb.onToast("Couldn't share. Saved to your downloads instead.");
-              }}
-              className="h-11 flex-1 rounded-[16px] border border-border bg-bg type-small text-text"
-            >
-              Share
-            </button>
-          </div>
-        </div>
-      );
+      return <StatementCard walletAddress={block.walletAddress} period={block.period} format={block.format} onToast={cb.onToast} />;
     case "low_balance":
       return (
-        <div className="rounded-[20px] border border-border bg-surface p-4">
-          <p className="type-headline text-text">You&apos;re running low</p>
-          <p className="type-small mt-1 text-text-muted">Add funds to keep asking questions.</p>
+        <div className={CARD}>
+          <p className="type-headline text-text">Your AI balance is used up.</p>
+          <p className="type-small mt-1 text-text-muted">Add a little to keep asking.</p>
           <button
             type="button"
             onClick={cb.onAddFunds}

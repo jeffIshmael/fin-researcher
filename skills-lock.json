@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "skills": {
+    "celopedia-growth-skill": {
+      "source": "celo-org/celopedia-skills",
+      "sourceType": "github",
+      "skillPath": "skills/celopedia-growth-skill/SKILL.md",
+      "computedHash": "291550adc552f85047e5307d3b6d329b7facbeb5aeeae593f93d08f89812e099"
+    },
+    "celopedia-skill": {
+      "source": "celo-org/celopedia-skills",
+      "sourceType": "github",
+      "skillPath": "skills/celopedia-skill/SKILL.md",
+      "computedHash": "291c3319df4d2f5b11a173aae13238a4e03a26ae82b44df560faf028f5281108"
+    },
+    "docs-watch": {
+      "source": "celo-org/celopedia-skills",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/docs-watch/SKILL.md",
+      "computedHash": "c9f0af7c4d75880a3a2256d9fd284f364407393b2ad2d826c20cd9baf492f1b3"
+    }
+  }
+}

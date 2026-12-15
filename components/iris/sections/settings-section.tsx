@@ -4,113 +4,99 @@ import { useState } from "react";
 import { DeleteDataSheet } from "@/components/iris/sheets/delete-data-sheet";
 import { SectionHeader } from "@/components/iris/sections/section-header";
 
-const CURRENCIES = ["USD", "EUR", "GBP"];
-const LANGUAGES = [{ code: "en", label: "English" }];
 
-export function SettingsSection({
-  language,
-  currency,
-  hideAmounts,
-  onChangeLanguage,
-  onChangeCurrency,
-  onToggleHideAmounts,
-  onDeleteData,
-  onBack,
-}: {
-  language: string;
-  currency: string;
-  hideAmounts: boolean;
-  onChangeLanguage: (lang: string) => void;
-  onChangeCurrency: (cur: string) => void;
-  onToggleHideAmounts: () => void;
-  onDeleteData: () => void;
-  onBack: () => void;
-}) {
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
+function Switch({ label, on, onToggle }: { label: string; on: boolean; onToggle: () => void }) {
   return (
-    <div className="iris-screen-in flex h-full flex-col bg-bg">
-      <SectionHeader title="Settings" onBack={onBack} />
-      <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 pb-[max(24px,env(safe-area-inset-bottom))]">
-        <div className="space-y-4 rounded-[20px] border border-border bg-surface p-4">
-          <div>
-            <p className="type-small text-text-muted">Language</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {LANGUAGES.map((l) => (
-                <button
-                  key={l.code}
-                  type="button"
-                  onClick={() => onChangeLanguage(l.code)}
-                  className={`h-9 rounded-full border px-3.5 type-small ${
-                    language === l.code ? "border-accent bg-bg text-accent" : "border-border text-text"
-                  }`}
-                >
-                  {l.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="border-t border-border pt-4">
-            {/* TODO(backend): Support display currency conversion beyond USD. */}
-            <p className="type-small text-text-muted">Display currency</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {CURRENCIES.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => onChangeCurrency(c)}
-                  className={`h-9 rounded-full border px-3.5 type-small ${
-                    currency === c ? "border-accent bg-bg text-accent" : "border-border text-text"
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-border pt-4">
-            <span className="type-body text-text">Hide amounts</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={hideAmounts}
-              onClick={onToggleHideAmounts}
-              className={`h-8 w-14 rounded-full p-1 transition-colors ${
-                hideAmounts ? "bg-accent" : "bg-bg border border-border"
-              }`}
-            >
-              <span
-                className={`block h-6 w-6 rounded-full transition-transform ${
-                  hideAmounts ? "translate-x-6 bg-on-accent" : "translate-x-0 bg-text-muted"
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setConfirmDelete(true)}
-          className="h-[52px] w-full rounded-[16px] border border-danger bg-surface px-4 text-left type-body font-semibold text-danger"
-        >
-          Delete my data
-        </button>
-
-        <div className="rounded-[20px] border border-border bg-surface p-4 type-small text-text-muted">
-          <p className="text-text">About Iris</p>
-          <p className="mt-1">Version 1.0.0</p>
-          <p className="mt-2">Privacy and Terms are available in your wallet settings.</p>
-        </div>
-      </div>
-
-      <DeleteDataSheet
-        open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
-        onConfirm={onDeleteData}
-      />
+    <div className="flex min-h-14 items-center justify-between">
+      <span className="type-body text-text">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        onClick={onToggle}
+        className={`h-8 w-14 rounded-full border p-[3px] transition-colors ${on ? "border-accent bg-accent" : "border-border bg-bg"}`}
+      >
+        <span
+          className={`block h-6 w-6 rounded-full transition-transform ${on ? "translate-x-6 bg-on-accent" : "translate-x-0 bg-text-muted"}`}
+        />
+      </button>
     </div>
   );
 }
 
+export function SettingsSection({
+  displayName,
+  generatedName,
+  theme,
+  hideAmounts,
+  onChangeName,
+  onToggleTheme,
+  onToggleHideAmounts,
+  onCopyAddress,
+  onDeleteData,
+  onSignOut,
+  onBack,
+}: {
+  displayName: string;
+  generatedName: string;
+  theme: "dark" | "light";
+  hideAmounts: boolean;
+  onChangeName: (name: string) => void;
+  onToggleTheme: () => void;
+  onToggleHideAmounts: () => void;
+  /** Browsers only, so a new Google or email wallet can receive money. */
+  onCopyAddress?: () => void;
+  onDeleteData: () => void;
+  onSignOut?: () => void;
+  onBack: () => void;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const row = "flex min-h-14 w-full items-center text-left type-body";
+
+  return (
+    <div className="iris-screen-in flex h-full flex-col bg-bg">
+      <SectionHeader title="Settings" onBack={onBack} />
+      <div className="flex-1 overflow-y-auto px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-3">
+        <label className="block">
+          <span className="type-small text-text-muted">What should I call you?</span>
+          <input
+            type="text"
+            defaultValue={displayName}
+            placeholder={generatedName}
+            maxLength={24}
+            onBlur={(e) => onChangeName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+            className="mt-2 h-14 w-full rounded-[16px] border border-transparent bg-surface px-4 type-headline text-text outline-none placeholder:text-text-muted focus:border-accent focus-visible:outline-none"
+          />
+        </label>
+
+        <div className="mt-6 divide-y divide-border border-y border-border">
+          <Switch label="Hide amounts" on={hideAmounts} onToggle={onToggleHideAmounts} />
+          <Switch label="Light mode" on={theme === "light"} onToggle={onToggleTheme} />
+          {onCopyAddress && (
+            <button type="button" onClick={onCopyAddress} className={`${row} text-text`}>
+              Copy my wallet address
+            </button>
+          )}
+          {onSignOut && (
+            <button type="button" onClick={onSignOut} className={`${row} text-text`}>
+              Sign out
+            </button>
+          )}
+          <button type="button" onClick={() => setConfirmDelete(true)} className={`${row} text-danger`}>
+            Delete my names and chats
+          </button>
+        </div>
+
+        <p className="mt-6 type-small text-text-muted">
+          Iris is made by the OnFRA team. It isn&apos;t run by Opera or MiniPay. Amounts are shown in US dollars.
+        </p>
+      </div>
+
+      <DeleteDataSheet open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={onDeleteData} />
+    </div>
+  );
+}

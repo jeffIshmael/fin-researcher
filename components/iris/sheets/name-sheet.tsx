@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { shortenHex } from "@/lib/utils";
+import { aliasFor } from "@/lib/iris/alias";
 import { BottomSheet } from "@/components/iris/sheets/bottom-sheet";
 
 const SUGGESTIONS = ["Mama", "Rent", "Work", "Friend", "Shop"];
@@ -22,7 +22,9 @@ function NameSheetForm({
   return (
     <>
       <h2 className="type-headline">Who is this?</h2>
-      <p className="type-caption mt-1 text-text-muted">{shortenHex(address)}</p>
+      <p className="type-small mt-1 text-text-muted">
+        I&apos;ve been calling them {aliasFor(address)}. Your name stays on this phone.
+      </p>
 
       <input
         type="text"
@@ -53,7 +55,7 @@ function NameSheetForm({
         <button
           type="button"
           onClick={onClose}
-          className="h-[52px] flex-1 rounded-[16px] border border-border bg-bg type-small text-text"
+          className="h-[52px] flex-1 rounded-full border border-border bg-bg type-small text-text"
         >
           Cancel
         </button>
@@ -63,7 +65,7 @@ function NameSheetForm({
             onSave(address, value);
             onClose();
           }}
-          className="h-[52px] flex-[2] rounded-[16px] bg-accent type-body font-semibold text-on-accent"
+          className="h-[52px] flex-[2] rounded-full bg-accent type-body font-semibold text-on-accent"
         >
           Save
         </button>

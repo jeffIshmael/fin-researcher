@@ -20,7 +20,7 @@ export function DeleteDataSheet({
       <div className="mt-5 flex gap-2">
         <button
           onClick={onClose}
-          className="h-[52px] flex-1 rounded-[16px] border border-border bg-bg type-small text-text"
+          className="h-[52px] flex-1 rounded-full border border-border bg-bg type-small text-text"
         >
           Cancel
         </button>
@@ -29,7 +29,7 @@ export function DeleteDataSheet({
             onConfirm();
             onClose();
           }}
-          className="h-[52px] flex-1 rounded-[16px] bg-danger type-body font-semibold text-on-accent"
+          className="h-[52px] flex-1 rounded-full bg-danger type-body font-semibold text-on-accent"
         >
           Delete
         </button>

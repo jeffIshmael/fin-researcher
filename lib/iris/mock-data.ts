@@ -4,7 +4,6 @@ import type {
   PersonItem,
   SnapshotData,
   TransactionItem,
-  WrappedData,
 } from "@/lib/iris/types";
 
 // MiniPay connects automatically in production; this placeholder is used only as fallback context.
@@ -117,42 +116,3 @@ export const MOCK_PERMISSIONS: AppPermission[] = [
       "This app has unlimited permission to spend your USDT. Removing access creates a standard wallet transaction for you to confirm.",
   },
 ];
-
-// TODO(backend): Replace monthly series, biggest day, and day-of-week activity from backend.
-export const MOCK_WRAPPED_2026: WrappedData = {
-  txCount: 48,
-  received: 1840.0,
-  sent: 1420.0,
-  net: 420.0,
-  busiestMonth: "August",
-  monthlyBars: [
-    { label: "J", value: 90 },
-    { label: "F", value: 110 },
-    { label: "M", value: 135 },
-    { label: "A", value: 85 },
-    { label: "M", value: 120 },
-    { label: "J", value: 140 },
-    { label: "J", value: 115 },
-    { label: "A", value: 210, highlight: true },
-    { label: "S", value: 105 },
-    { label: "O", value: 130 },
-    { label: "N", value: 95 },
-    { label: "D", value: 85 },
-  ],
-  topPeople: MOCK_PEOPLE.slice(0, 3),
-  biggestDayDate: "14 August",
-  biggestDayAmount: 195.0,
-  rhythmDay: "Fridays",
-  rhythmBars: [
-    { label: "M", value: 140 },
-    { label: "T", value: 180 },
-    { label: "W", value: 160 },
-    { label: "T", value: 210 },
-    { label: "F", value: 390, highlight: true },
-    { label: "S", value: 190 },
-    { label: "S", value: 150 },
-  ],
-  topToken: "USDT",
-  topTokenPct: 62,
-  irisNote: "A steady year. Most of your money stayed in stablecoins and went to the people you rely on.",
-};

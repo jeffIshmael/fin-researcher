@@ -3,9 +3,9 @@ import OpenAI from "openai";
 import { LIMITS } from "@/lib/config";
 import { missingConfig } from "@/lib/env";
 import { errorMessage, isRecord } from "@/lib/utils";
-import { AgentInputError, runAgent } from "@/lib/ai/agent";
+import { runAgent } from "@/lib/ai/agent";
 import { McpError } from "@/lib/onfra/mcp-client";
-import type { ApiMessage, ChatErrorResponse, ChatRequestBody } from "@/lib/types";
+import type { ApiMessage, ChatErrorResponse, ChatRequestBody, ChatStreamEvent } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -31,23 +31,36 @@ function parseBody(raw: unknown): ChatRequestBody | string {
   const bounded = messages.slice(-LIMITS.maxHistory);
   if (bounded.length === 0) return "No message provided.";
 
-  let confirm: ChatRequestBody["confirm"];
-  if (raw.confirm !== undefined) {
-    if (!isRecord(raw.confirm) || typeof raw.confirm.toolName !== "string" || !isRecord(raw.confirm.args)) {
-      return "Invalid confirmation payload.";
-    }
-    confirm = { toolName: raw.confirm.toolName, args: raw.confirm.args };
-  } else if (bounded[bounded.length - 1].role !== "user") {
-    return "The last message must come from the user.";
-  }
+  if (bounded[bounded.length - 1].role !== "user") return "The last message must come from the user.";
 
-  return { messages: bounded, confirm };
+  const walletAddress =
+    typeof raw.walletAddress === "string" && /^0x[0-9a-fA-F]{40}$/.test(raw.walletAddress) ? raw.walletAddress : undefined;
+
+  return { messages: bounded, walletAddress };
 }
 
+function toErrorEvent(e: unknown): ChatStreamEvent {
+  if (e instanceof McpError) {
+    return { kind: "error", code: "mcp_unavailable", message: "I couldn't reach your wallet data just now. Try again in a moment." };
+  }
+  if (e instanceof OpenAI.APIError) {
+    // The cause is in the server log; people only need to know what to do next.
+    const busy = e.status === 429;
+    return {
+      kind: "error",
+      code: busy ? "llm_rate" : "llm_error",
+      message: busy ? "I'm getting a lot of questions right now. Try again in a minute." : "I couldn't finish that answer. Try again in a moment.",
+    };
+  }
+  return { kind: "error", code: "internal", message: "Something went wrong on my side. Try again in a moment." };
+}
+
+/** Streams newline-delimited ChatStreamEvent objects. */
 export async function POST(req: Request) {
   const missing = missingConfig();
   if (missing.length > 0) {
-    return fail(503, "config", `Server is not configured. Missing environment variable(s): ${missing.join(", ")}.`);
+    console.error(`[chat] not configured. Missing: ${missing.join(", ")}`);
+    return fail(503, "config", "Iris isn't set up on this server yet.");
   }
 
   let raw: unknown;
@@ -60,22 +73,30 @@ export async function POST(req: Request) {
   const body = parseBody(raw);
   if (typeof body === "string") return fail(400, "bad_request", body);
 
-  try {
-    const result = await runAgent(body);
-    return NextResponse.json(result);
-  } catch (e) {
-    console.error("[chat] failed:", errorMessage(e)); // message only: no stacks, keys or headers
+  const abort = new AbortController();
+  req.signal.addEventListener("abort", () => abort.abort());
+  const encoder = new TextEncoder();
 
-    if (e instanceof AgentInputError) return fail(400, "bad_request", e.message);
-    if (e instanceof McpError) {
-      return fail(502, "mcp_unavailable", `Couldn't reach the OnFRA MCP server. ${e.message}`);
-    }
-    if (e instanceof OpenAI.APIError) {
-      if (e.status === 401) return fail(502, "llm_auth", "OpenAI rejected the API key. Check OPENAI_API_KEY.");
-      if (e.status === 404) return fail(502, "llm_model", "OpenAI could not find the configured model. Check OPENAI_MODEL.");
-      if (e.status === 429) return fail(502, "llm_rate", "OpenAI rate limit or quota reached. Try again shortly.");
-      return fail(502, "llm_error", "The language model request failed. Please try again.");
-    }
-    return fail(500, "internal", "Something went wrong. Please try again.");
-  }
+  const stream = new ReadableStream({
+    async start(controller) {
+      const emit = (event: ChatStreamEvent) => {
+        if (abort.signal.aborted) return;
+        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      };
+      try {
+        await runAgent(body, emit, abort.signal);
+      } catch (e) {
+        if (!abort.signal.aborted) {
+          console.error("[chat] failed:", errorMessage(e)); // message only: no stacks, keys or headers
+          emit(toErrorEvent(e));
+        }
+      }
+      if (!abort.signal.aborted) controller.close();
+    },
+    cancel() {
+      abort.abort();
+    },
+  });
+
+  return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
 }

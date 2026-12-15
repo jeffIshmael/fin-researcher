@@ -2,7 +2,6 @@
 
 import { ORIGIN_LABELS, type TransactionItem } from "@/lib/iris/types";
 import { formatMoney, maskAmountsInText, resolvePersonLabel } from "@/lib/iris/adapter";
-import { shortenHex } from "@/lib/utils";
 import { IconArrowDown, IconArrowUp } from "@/components/iris/icons";
 import { BottomSheet } from "@/components/iris/sheets/bottom-sheet";
 
@@ -68,10 +67,6 @@ export function ExplainSheet({
             <dt className="text-text-muted">Network fee</dt>
             <dd className="text-text">{tx.networkFee ?? "Under 1 cent"}</dd>
           </div>
-          <div className="flex justify-between gap-3">
-            <dt className="text-text-muted">Reference</dt>
-            <dd className="font-mono text-text-muted">{shortenHex(tx.hash)}</dd>
-          </div>
           <div className="flex items-center justify-between gap-3">
             <dt className="text-text-muted">Source</dt>
             <dd className="type-caption rounded-full border border-border px-2.5 py-0.5 text-text-muted">
@@ -93,13 +88,13 @@ export function ExplainSheet({
             onClose();
             onAskIris(tx);
           }}
-          className="h-[52px] w-full rounded-[16px] bg-accent type-body font-semibold text-on-accent"
+          className="h-[52px] w-full rounded-full bg-accent type-body font-semibold text-on-accent"
         >
           Ask Iris about this
         </button>
         <button
           onClick={onClose}
-          className="h-11 w-full rounded-[16px] border border-border bg-bg type-small text-text"
+          className="h-11 w-full rounded-full border border-border bg-bg type-small text-text"
         >
           Close
         </button>

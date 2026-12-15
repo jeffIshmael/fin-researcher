@@ -29,6 +29,7 @@ export interface PersonItem {
   isService?: boolean;
   volume: number;
   count?: number;
+  kind?: "person" | "app";
   direction: "in" | "out" | "both";
 }
 
@@ -62,6 +63,8 @@ export type IrisBlock =
       bars: { label: string; value: number; highlight?: boolean }[];
       caption?: string;
     }
+  | { type: "flow"; received: number; sent: number; period: string }
+  | { type: "breakdown"; title: string; total: number | null; rows: { label: string; address?: string; value: number }[] }
   | {
       type: "comparison";
       current: { label: string; value: number };
@@ -69,12 +72,23 @@ export type IrisBlock =
       sentence: string;
     }
   | { type: "safety_alert"; title: string; body: string }
-  | { type: "statement"; url: string; period: string; format: "pdf" | "csv" }
+  | { type: "statement"; walletAddress: string; period: string; format: "pdf" | "csv" }
+  | { type: "fees"; period: string; total: number; transactions: number; average: number; percentOfSent: number | null }
+  | {
+      type: "payments";
+      items: { direction: "in" | "out"; usd: number | null; amount: number; token: string; address: string; name: string | null; at: string; swap: boolean }[];
+    }
+  | {
+      type: "recurring";
+      items: { direction: "in" | "out"; address: string; name: string | null; usd: number; sameAmount: boolean; rhythm: string; next: string | null }[];
+    }
   | { type: "low_balance" };
 
 export type IrisEvent =
   | { kind: "status"; text: string }
   | { kind: "token"; text: string }
+  /** Drop the text so far: Iris was thinking out loud before looking something up. */
+  | { kind: "reset" }
   | { kind: "block"; block: IrisBlock }
   | { kind: "done" }
   | { kind: "error"; message: string };
@@ -86,20 +100,11 @@ export interface IrisContext {
   language: string;
 }
 
-export interface IrisPendingTool {
-  toolName: string;
-  args: Record<string, unknown>;
-  priceUsdt: string;
-  purpose: string;
-  state: "awaiting" | "running" | "done" | "cancelled";
-}
-
 export interface IrisChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
   blocks?: IrisBlock[];
-  pending?: IrisPendingTool;
   error?: boolean;
   timestamp: number;
   isGreeting?: boolean;
@@ -158,21 +163,3 @@ export interface SnapshotData {
   tokens: TokenShare[];
   updatedAt: number;
 }
-
-export interface WrappedData {
-  txCount: number;
-  received: number;
-  sent: number;
-  net: number;
-  busiestMonth: string;
-  monthlyBars: { label: string; value: number; highlight?: boolean }[];
-  topPeople: PersonItem[];
-  biggestDayDate: string;
-  biggestDayAmount: number;
-  rhythmDay: string;
-  rhythmBars: { label: string; value: number; highlight?: boolean }[];
-  topToken: string;
-  topTokenPct: number;
-  irisNote: string;
-}
-

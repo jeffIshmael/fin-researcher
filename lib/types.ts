@@ -30,8 +30,20 @@ export interface PendingPaidCall {
 
 export interface ChatRequestBody {
   messages: ApiMessage[];
-  confirm?: { toolName: string; args: Record<string, unknown> };
+  /** The signed-in person's own wallet. */
+  walletAddress?: string;
 }
+
+/** What /api/chat streams, one JSON object per line. The new OnFRA backend can speak the same protocol. */
+export type ChatStreamEvent =
+  | { kind: "status"; text: string }
+  | { kind: "token"; text: string }
+  | { kind: "reset" }
+  | { kind: "card"; card: ResultCardData }
+  /** Offer a statement file. The app makes it when the person taps. */
+  | { kind: "statement"; walletAddress: string; period: string; format: "pdf" | "csv" }
+  | { kind: "done" }
+  | { kind: "error"; code: string; message: string };
 
 export interface ChatSuccessResponse {
   message: string;

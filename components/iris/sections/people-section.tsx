@@ -62,7 +62,7 @@ export function PeopleSection({
             <ul className="divide-y divide-border">
               {sorted.map((p) => {
                 const label = resolvePersonLabel(p.address, p.label, labels);
-                const isUnnamed = label === "New contact";
+                const isUnnamed = !labels[p.address.toLowerCase()] && !p.label;
                 const initial = label.charAt(0).toUpperCase();
                 return (
                   <li

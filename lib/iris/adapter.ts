@@ -1,20 +1,13 @@
-import type { ChatErrorResponse, ChatSuccessResponse, ResultCardData } from "@/lib/types";
+import type { ChatErrorResponse, ChatStreamEvent, ResultCardData } from "@/lib/types";
 import type { IrisBlock, IrisChatMessage, IrisContext, IrisEvent } from "@/lib/iris/types";
+import { aliasFor } from "@/lib/iris/alias";
+import { readNdjson } from "@/lib/iris/ndjson";
 import { isRecord } from "@/lib/utils";
 
 export function isWrappedWindowOpen(now = new Date()): boolean {
   const start = new Date("2026-12-01T00:00:00Z");
   const end = new Date("2027-01-31T23:59:59Z");
   return now >= start && now <= end;
-}
-
-export function computeWeatherHeadline(currentOutflow: number, previousOutflow: number): string {
-  if (previousOutflow <= 0) return currentOutflow > 0 ? "Busy week." : "Quiet week.";
-  const ratio = (currentOutflow - previousOutflow) / previousOutflow;
-  if (ratio < -0.2) return "Quiet week.";
-  if (ratio <= 0.2) return "Steady week.";
-  if (ratio > 1.0) return "Big week.";
-  return "Busy week.";
 }
 
 export function formatMoney(amount: number, currency = "USD", hidden = false, signed = false): string {
@@ -26,6 +19,13 @@ export function formatMoney(amount: number, currency = "USD", hidden = false, si
   if (amount > 0) return `+${symbol}${formatted}`;
   if (amount < 0) return `−${symbol}${formatted}`;
   return `${symbol}${formatted}`;
+}
+
+/** Network fees are usually fractions of a cent, and "$0.00" would read as an error. */
+export function formatFee(usd: number, hidden = false): string {
+  if (hidden) return "••••";
+  if (usd <= 0) return "$0";
+  return usd < 0.01 ? "under 1¢" : formatMoney(usd);
 }
 
 export function maskAmountsInText(text: string, hidden: boolean): string {
@@ -45,176 +45,242 @@ export function resolvePersonLabel(
   if (fallbackLabel && !/^0x[0-9a-fA-F]{10,}/.test(fallbackLabel)) {
     return fallbackLabel;
   }
-  return "New contact";
+  return address ? aliasFor(address) : "Someone new";
 }
 
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
-/**
- * Maps existing Onfra MCP tool result cards into IrisBlocks.
- * Falls back cleanly when fields are absent.
- */
-export function mapResultCardToBlocks(card: ResultCardData, labels: Record<string, string>, currency: string): IrisBlock[] {
+const list = (v: unknown) => (Array.isArray(v) ? v.filter(isRecord) : []);
+const obj = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
+const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/** "2026-11" becomes "November 2026", "30d" becomes "Last 30 days". */
+export function periodInWords(raw: unknown): string {
+  const s = String(isRecord(raw) ? (raw.label ?? "") : (raw ?? "")).toLowerCase();
+  const date = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  let m: RegExpMatchArray | null;
+  if ((m = s.match(/^(\d+)\s*d$/))) return `Last ${m[1]} days`;
+  if ((m = s.match(/^(\d+)\s*y$/))) return m[1] === "1" ? "Last year" : `Last ${m[1]} years`;
+  if ((m = s.match(/^(\d{4})-(\d{2})$/))) {
+    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+  }
+  if ((m = s.match(/^(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/))) return `${date(m[1])} to ${date(m[2])}`;
+  if (/^\d{4}$/.test(s)) return s;
+  if (s.startsWith("all")) return "All time";
+  return "This period";
+}
+
+/** Turns OnFRA tool results into the cards shown under an answer. Unknown shapes show no card rather than a wrong one. */
+export function mapResultCardToBlocks(card: ResultCardData, labels: Record<string, string>): IrisBlock[] {
   const data = card.data;
   if (!isRecord(data)) return [];
 
-  if (card.tool === "get_cash_flow_summary" || card.tool === "analyze_wallet") {
-    const received = num(data.total_inflow) ?? num(data.received) ?? num(data.inflow);
-    const sent = num(data.total_outflow) ?? num(data.sent) ?? num(data.outflow);
-    const net = num(data.net_flow) ?? num(data.net) ?? (received !== null && sent !== null ? received - sent : null);
-    const tiles: { label: string; value: number; currency: string; tone?: "in" | "out" | "neutral" }[] = [];
-    if (received !== null) tiles.push({ label: "Received", value: received, currency, tone: "in" });
-    if (sent !== null) tiles.push({ label: "Sent", value: sent, currency, tone: "out" });
-    if (net !== null) tiles.push({ label: "Net", value: net, currency, tone: "neutral" });
-    if (tiles.length > 0) return [{ type: "stat_tiles", tiles }];
-  }
+  switch (card.tool) {
+    case "get_cash_flow_summary":
+    case "analyze_wallet": {
+      const flow = card.tool === "analyze_wallet" ? obj(data.financial_summary) : obj(data.cash_flow);
+      const received = num(flow.total_inflow) ?? num(flow.total_received_usd);
+      const sent = num(flow.total_outflow) ?? num(flow.total_sent_usd);
+      if (received === null || sent === null || received + sent === 0) return [];
+      return [{ type: "flow", received, sent, period: periodInWords(data.period) }];
+    }
 
-  if (card.tool === "get_dominant_counterparties") {
-    const rawList = Array.isArray(data.counterparties)
-      ? data.counterparties
-      : Array.isArray(data.top_counterparties)
-        ? data.top_counterparties
-        : [];
-    const people = rawList
-      .filter(isRecord)
-      .slice(0, 5)
-      .map((item) => {
-        const addr = typeof item.address === "string" ? item.address : typeof item.counterparty === "string" ? item.counterparty : "";
-        const label = typeof item.label === "string" ? item.label : typeof item.name === "string" ? item.name : undefined;
-        const volume = num(item.total_volume) ?? num(item.volume) ?? num(item.amount) ?? 0;
-        const dirRaw = typeof item.direction === "string" ? item.direction.toLowerCase() : "out";
-        const direction: "in" | "out" | "both" = dirRaw === "in" ? "in" : dirRaw === "both" ? "both" : "out";
-        return {
-          address: addr || "0x0000000000000000000000000000000000000000",
-          label: labels[addr.toLowerCase()] ?? label,
-          volume,
-          direction,
-        };
-      });
-    if (people.length > 0) return [{ type: "people", people }];
-  }
+    case "get_dominant_counterparties": {
+      const people = list(data.counterparties)
+        .slice(0, 5)
+        .flatMap((c) => {
+          const address = str(c.address);
+          const volume = num(c.total_volume_usd);
+          if (!address || volume === null) return [];
+          const known = str(c.label);
+          return [
+            {
+              address,
+              label: labels[address.toLowerCase()] ?? known,
+              volume,
+              count: num(c.interaction_count) ?? undefined,
+              direction: c.direction === "incoming" ? ("in" as const) : c.direction === "both" ? ("both" as const) : ("out" as const),
+              kind: c.entity_type === "contract" || c.entity_type === "protocol" ? ("app" as const) : ("person" as const),
+            },
+          ];
+        });
+      return people.length > 0 ? [{ type: "people", people }] : [];
+    }
 
-  if (card.tool === "compare_periods") {
-    const cur = num(data.current_total) ?? num(data.current) ?? null;
-    const prev = num(data.previous_total) ?? num(data.previous) ?? null;
-    if (cur !== null && prev !== null) {
-      const diff = cur - prev;
-      const sentence =
-        diff === 0
-          ? "About the same as last month."
-          : diff > 0
-            ? `You sent ${formatMoney(diff, currency)} more than last month.`
-            : `You sent ${formatMoney(Math.abs(diff), currency)} less than last month.`;
+    case "compare_periods": {
+      const out = obj(obj(data.metrics).outflow);
+      const current = num(out.current);
+      const previous = num(out.previous);
+      if (current === null || previous === null) return [];
+      const windows = obj(data.comparison);
+      const diff = current - previous;
       return [
         {
           type: "comparison",
-          current: { label: "This month", value: cur },
-          previous: { label: "Last month", value: prev },
-          sentence,
+          current: { label: periodInWords(windows.current_period), value: current },
+          previous: { label: periodInWords(windows.previous_period), value: previous },
+          sentence: Math.abs(diff) < 0.01 ? "Sent the same in both." : `Sent ${formatMoney(Math.abs(diff))} ${diff > 0 ? "more" : "less"}.`,
         },
       ];
     }
-  }
 
-  if (card.tool === "get_spending_breakdown" || card.tool === "get_token_breakdown") {
-    const items = Array.isArray(data.breakdown)
-      ? data.breakdown
-      : Array.isArray(data.categories)
-        ? data.categories
-        : Array.isArray(data.tokens)
-          ? data.tokens
-          : [];
-    const bars = items
-      .filter(isRecord)
-      .slice(0, 6)
-      .map((item, idx) => ({
-        label: String(item.label ?? item.category ?? item.symbol ?? item.name ?? `Item ${idx + 1}`).slice(0, 12),
-        value: num(item.amount) ?? num(item.volume) ?? num(item.value) ?? num(item.pct) ?? 0,
-        highlight: idx === 0,
-      }))
-      .filter((b) => b.value > 0);
-    if (bars.length > 0) {
-      return [{ type: "bar_chart", title: card.title, bars }];
+    case "get_spending_breakdown":
+    case "get_token_breakdown":
+    case "get_token_balances": {
+      const rows = (card.tool === "get_spending_breakdown" ? list(data.breakdown) : list(data.tokens))
+        .map((r) => {
+          const raw = str(r.label) ?? str(r.symbol) ?? "Other";
+          const value =
+            num(r.amount_usd) ?? num(r.value_usd) ?? num(r.balance_usd) ?? num(r.total_volume_usd) ?? num(r.sent_usd) ?? num(r.received_usd) ?? 0;
+          const address = ADDRESS.test(raw) ? raw : undefined;
+          return { label: address ? "" : (PLAIN_LABELS[raw] ?? raw), address, value };
+        })
+        .filter((r) => r.value > 0)
+        .sort((x, y) => y.value - x.value)
+        .slice(0, 5);
+      if (rows.length === 0) return [];
+      const holding = card.tool === "get_token_balances";
+      return [
+        {
+          type: "breakdown",
+          title: holding ? "What you hold" : card.tool === "get_spending_breakdown" ? `Sent, ${periodInWords(data.period)}` : `Moved, ${periodInWords(data.period)}`,
+          total: num(data.total_value_usd) ?? num(data.total_spending_usd),
+          rows,
+        },
+      ];
     }
-  }
 
-  if (card.tool === "generate_transaction_statement") {
-    const url = typeof data.url === "string" ? data.url : typeof data.ipfs_url === "string" ? data.ipfs_url : "#";
-    const format = data.format === "csv" ? "csv" : "pdf";
-    return [{ type: "statement", url, period: "Last 30 days", format }];
-  }
+    case "get_network_fees": {
+      const total = num(data.total_usd);
+      const transactions = num(data.transactions);
+      if (total === null || !transactions) return [];
+      return [
+        {
+          type: "fees",
+          period: periodInWords(data.period),
+          total,
+          transactions,
+          average: num(data.average_usd) ?? 0,
+          percentOfSent: num(data.percent_of_money_sent),
+        },
+      ];
+    }
 
-  return [];
+    case "get_recent_payments": {
+      const items = list(data.payments).flatMap((p) => {
+        const address = str(p.with);
+        const at = str(p.at);
+        const amount = num(p.amount);
+        if (!address || !at || amount === null) return [];
+        return [
+          {
+            direction: p.direction === "in" ? ("in" as const) : ("out" as const),
+            usd: num(p.usd),
+            amount,
+            token: str(p.token) ?? "",
+            address,
+            name: str(p.with_name) ?? null,
+            at,
+            swap: p.part_of_swap === true,
+          },
+        ];
+      });
+      return items.length > 0 ? [{ type: "payments", items }] : [];
+    }
+
+    case "find_recurring_payments": {
+      const items = list(data.recurring).flatMap((r) => {
+        const address = str(r.address);
+        const usd = num(r.typical_usd);
+        if (!address || usd === null) return [];
+        return [
+          {
+            direction: r.direction === "in" ? ("in" as const) : ("out" as const),
+            address,
+            name: str(r.name) ?? null,
+            usd,
+            sameAmount: r.same_amount === true,
+            rhythm: str(r.rhythm) ?? "",
+            next: str(r.next_expected) ?? null,
+          },
+        ];
+      });
+      return items.length > 0 ? [{ type: "recurring", items }] : [];
+    }
+
+    case "get_monthly_history": {
+      const months = list(data.months);
+      const bars = months.map((m, i) => ({
+        label: new Date(`${str(m.month) ?? "2026-01"}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }),
+        value: num(m.out_usd) ?? 0,
+        highlight: i === months.length - 1,
+      }));
+      return bars.some((b) => b.value > 0) ? [{ type: "bar_chart", title: "Sent each month", bars }] : [];
+    }
+
+    default:
+      return [];
+  }
 }
 
-/**
- * The single function the chat UI calls.
- * Wraps the existing POST /api/chat route (which talks to the Onfra MCP endpoint) without altering it.
- * Does not fake streaming: emits the full text response as a single token event when /api/chat resolves.
- */
-export async function* askIris(
-  history: IrisChatMessage[],
-  context: IrisContext,
-  signal: AbortSignal,
-): AsyncIterable<IrisEvent> {
-  // TODO(backend): Pass context.labels and context.currency once /api/chat accepts structured context.
-  const apiMessages = history
+const PLAIN_LABELS: Record<string, string> = {
+  "Transfers to wallets": "People",
+  "Contract interactions": "Apps",
+  "Protocol interactions": "Apps we know",
+  Unknown: "Not sure",
+  cUSD: "USDm",
+};
+
+const OFFLINE_MESSAGE = "I couldn't get that answer. Check your connection and try again.";
+
+async function* streamChat(body: unknown, labels: Record<string, string>, signal: AbortSignal): AsyncIterable<IrisEvent> {
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) {
+      const json = (await res.json().catch(() => null)) as ChatErrorResponse | null;
+      yield { kind: "error", message: json?.error?.message ?? OFFLINE_MESSAGE };
+      return;
+    }
+    let finished = false;
+    for await (const ev of readNdjson<ChatStreamEvent>(res)) {
+      switch (ev.kind) {
+        case "card":
+          for (const block of mapResultCardToBlocks(ev.card, labels)) yield { kind: "block", block };
+          break;
+        case "statement":
+          yield { kind: "block", block: { type: "statement", walletAddress: ev.walletAddress, period: ev.period, format: ev.format } };
+          break;
+        case "error":
+          finished = true;
+          yield { kind: "error", message: ev.message };
+          break;
+        case "done":
+          finished = true;
+          yield ev;
+          break;
+        default:
+          yield ev;
+      }
+    }
+    if (!finished) yield { kind: "error", message: OFFLINE_MESSAGE };
+  } catch {
+    if (!signal.aborted) yield { kind: "error", message: OFFLINE_MESSAGE };
+  }
+}
+
+/** The single function the chat calls for an answer. */
+export function askIris(history: IrisChatMessage[], context: IrisContext, signal: AbortSignal): AsyncIterable<IrisEvent> {
+  const messages = history
     .filter((m) => !m.error && !m.isGreeting && m.text.trim().length > 0)
     .slice(-20)
     .map((m) => ({ role: m.role, content: m.text }));
-
-  let res: Response;
-  try {
-    res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ messages: apiMessages }),
-      signal,
-    });
-  } catch (e) {
-    if (signal.aborted) return;
-    yield {
-      kind: "error",
-      message: e instanceof Error && e.message ? e.message : "I couldn't get that answer. Check your connection and try again.",
-    };
-    return;
-  }
-
-  let json: ChatSuccessResponse | ChatErrorResponse | null = null;
-  try {
-    json = (await res.json()) as ChatSuccessResponse | ChatErrorResponse;
-  } catch {
-    /* non-JSON response */
-  }
-
-  if (signal.aborted) return;
-
-  if (!json) {
-    yield { kind: "error", message: "I couldn't get that answer. Check your connection and try again." };
-    return;
-  }
-
-  if ("error" in json) {
-    yield { kind: "error", message: json.error.message || "I couldn't get that answer. Check your connection and try again." };
-    return;
-  }
-
-  // Real response arrived: emit as a single token event (no fake streaming).
-  if (json.message) {
-    yield { kind: "token", text: json.message };
-  }
-
-  if (Array.isArray(json.cards)) {
-    for (const card of json.cards) {
-      const blocks = mapResultCardToBlocks(card, context.labels, context.currency);
-      for (const block of blocks) {
-        yield { kind: "block", block };
-      }
-    }
-  }
-
-  yield { kind: "done" };
+  return streamChat({ messages, walletAddress: context.walletAddress || undefined }, context.labels, signal);
 }
-

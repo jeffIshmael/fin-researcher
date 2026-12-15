@@ -1,47 +1,89 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { balanceService } from "@/lib/iris/balance";
+import { fetchCeloTokenBalance, type TopUpCurrency } from "@/lib/iris/celo-tokens";
 import { formatMoney } from "@/lib/iris/adapter";
+import { MINIPAY_ADD_CASH_URL, isMiniPay } from "@/lib/iris/minipay";
+import { IconClose } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
-import { BottomSheet } from "@/components/iris/sheets/bottom-sheet";
 
-const PRESETS = [1, 3, 5];
+// The only three MiniPay allows. USDT is required, so it comes first.
+const CURRENCIES: TopUpCurrency[] = ["USDT", "USDC", "USDm"];
+const PRESETS = ["1", "2", "5"];
 
 export function AddFundsSheet({
   open,
+  walletAddress,
+  currentBalanceUsd,
   currency,
   hideAmounts,
   onClose,
   onSuccess,
 }: {
   open: boolean;
+  walletAddress: string;
+  currentBalanceUsd: number;
   currency: string;
   hideAmounts: boolean;
   onClose: () => void;
   onSuccess: (newBalance: number) => void;
 }) {
-  const [selected, setSelected] = useState<number | "other">(3);
-  const [custom, setCustom] = useState("10");
+  const [amountInput, setAmountInput] = useState("");
+  const [selectedCurrency, setSelectedCurrency] = useState<TopUpCurrency>("USDT");
+  const [balanceResult, setBalanceResult] = useState<{
+    key: string;
+    balance: number | null;
+  } | null>(null);
   const [status, setStatus] = useState<"idle" | "confirming" | "success" | "error">("idle");
   const [newBalance, setNewBalance] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const amount = selected === "other" ? Math.max(0.5, Number(custom) || 0) : selected;
+  const balanceKey = `${walletAddress}:${selectedCurrency}`;
 
-  async function handleAdd() {
-    if (amount <= 0) return;
+  useEffect(() => {
+    if (!open || !walletAddress) return;
+    let cancelled = false;
+    fetchCeloTokenBalance(walletAddress, selectedCurrency).then((bal) => {
+      if (cancelled) return;
+      setBalanceResult({ key: `${walletAddress}:${selectedCurrency}`, balance: bal });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, walletAddress, selectedCurrency]);
+
+  if (!open) return null;
+
+  const checkingBalance = Boolean(walletAddress) && balanceResult?.key !== balanceKey;
+  const walletBalance = balanceResult?.key === balanceKey ? balanceResult.balance : null;
+
+  const parsedAmount = Number(amountInput);
+  const hasValidAmount = amountInput.trim().length > 0 && Number.isFinite(parsedAmount) && parsedAmount > 0;
+  const insufficientBalance =
+    hasValidAmount && walletBalance !== null && parsedAmount > walletBalance;
+  const canBuy =
+    Boolean(walletAddress) &&
+    hasValidAmount &&
+    !checkingBalance &&
+    walletBalance !== null &&
+    !insufficientBalance &&
+    status !== "confirming";
+
+  async function handleBuy() {
+    if (!canBuy) return;
     setStatus("confirming");
     setErrorMsg("");
     try {
-      const res = await balanceService.startTopUp(amount);
+      // TODO(backend): Execute on-chain ERC-20 transfer via Privy wallet before crediting AI balance.
+      const res = await balanceService.startTopUp(walletAddress, parsedAmount);
       if (res.status === "succeeded") {
         setNewBalance(res.newBalanceUsd);
         setStatus("success");
         onSuccess(res.newBalanceUsd);
       } else {
         setStatus("error");
-        setErrorMsg(res.error ?? "Top-up did not complete. Please try again.");
+        setErrorMsg(res.error ?? "Transaction did not complete. Please try again.");
       }
     } catch {
       setStatus("error");
@@ -49,97 +91,151 @@ export function AddFundsSheet({
     }
   }
 
-  function resetAndClose() {
+  function handleClose() {
     setStatus("idle");
     setErrorMsg("");
+    setAmountInput("");
     onClose();
   }
 
   return (
-    <BottomSheet open={open} onClose={resetAndClose} title="Add funds">
-      <h2 className="type-headline">Add funds</h2>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add funds"
+    >
+      {/* Backdrop does NOT close the modal: user must press X at top right */}
+      <div className="absolute inset-0 bg-bg/60" aria-hidden />
 
-      {status === "confirming" && (
-        <div className="flex flex-col items-center py-8">
-          <IrisGlyph size={40} state="thinking" surface="surface" ariaLabel="Iris is confirming" />
-          <p className="type-small mt-4 text-text-muted">Confirming in your wallet…</p>
-        </div>
-      )}
-
-      {status === "success" && (
-        <div className="py-6">
-          <p className="type-title text-accent tabular-nums">Added {formatMoney(amount, currency, hideAmounts)}</p>
-          {newBalance !== null && (
-            <p className="type-small mt-1 text-text-muted tabular-nums">
-              New balance: {formatMoney(newBalance, currency, hideAmounts)}
-            </p>
-          )}
+      <div className="iris-sheet-in relative z-10 w-full max-w-[430px] rounded-t-[28px] border-t border-border bg-surface px-4 pb-[max(24px,env(safe-area-inset-bottom))] pt-5 text-text">
+        <div className="flex items-center justify-between">
+          <h2 className="type-headline text-text">Add funds</h2>
           <button
-            onClick={resetAndClose}
-            className="mt-6 h-[52px] w-full rounded-[16px] bg-accent type-body font-semibold text-on-accent"
+            type="button"
+            onClick={handleClose}
+            aria-label="Close"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-text-muted hover:text-text"
           >
-            Done
+            <IconClose />
           </button>
         </div>
-      )}
 
-      {(status === "idle" || status === "error") && (
-        <>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {PRESETS.map((val) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setSelected(val)}
-                className={`h-11 rounded-full border px-4 type-small tabular-nums ${
-                  selected === val ? "border-accent bg-bg text-accent" : "border-border text-text"
-                }`}
-              >
-                {formatMoney(val, currency, hideAmounts)}
-              </button>
-            ))}
+        {status === "confirming" && (
+          <div className="flex flex-col items-center py-8">
+            <IrisGlyph size={40} state="thinking" ariaLabel="Iris is confirming" />
+            <p className="type-small mt-4 text-text-muted">Confirming transaction in your wallet…</p>
+          </div>
+        )}
+
+        {status === "success" && (
+          <div className="py-6">
+            <p className="type-title text-in tabular-nums">
+              Added {formatMoney(parsedAmount, currency, hideAmounts)}
+            </p>
+            {newBalance !== null && (
+              <p className="type-small mt-1 text-text-muted tabular-nums">
+                AI balance: {formatMoney(newBalance, currency, hideAmounts)}
+              </p>
+            )}
             <button
               type="button"
-              onClick={() => setSelected("other")}
-              className={`h-11 rounded-full border px-4 type-small ${
-                selected === "other" ? "border-accent bg-bg text-accent" : "border-border text-text"
-              }`}
+              onClick={handleClose}
+              className="mt-6 h-14 w-full rounded-full bg-accent type-body font-semibold text-on-accent"
             >
-              Other
+              Done
             </button>
           </div>
+        )}
 
-          {selected === "other" && (
-            <input
-              type="number"
-              min="0.5"
-              step="0.5"
-              value={custom}
-              onChange={(e) => setCustom(e.target.value)}
-              aria-label="Custom amount"
-              className="type-body mt-3 h-12 w-full rounded-[12px] border border-border bg-bg px-3.5 text-text tabular-nums outline-none focus:border-accent"
-            />
-          )}
+        {(status === "idle" || status === "error") && (
+          <div className="mt-4 space-y-4">
+            <p className="type-body text-text-muted">
+              You have{" "}
+              <span className="font-semibold tabular-nums text-text">{formatMoney(currentBalanceUsd, currency, hideAmounts)}</span> left
+              for asking.
+            </p>
 
-          <p className="type-caption mt-3 text-text-muted">
-            This balance is only for using Iris. It can&apos;t be withdrawn or sent.
-          </p>
-          <p className="type-small mt-3 text-text">
-            You&apos;ll confirm one transaction in your wallet. Asking questions never needs another confirmation.
-          </p>
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Amount">
+              {PRESETS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  role="radio"
+                  aria-checked={amountInput === p}
+                  onClick={() => setAmountInput(p)}
+                  className={`h-16 rounded-[16px] border type-title tabular-nums text-text ${
+                    amountInput === p ? "border-accent" : "border-border"
+                  }`}
+                >
+                  ${p}
+                </button>
+              ))}
+            </div>
 
-          {status === "error" && <p className="type-small mt-3 text-danger">{errorMsg}</p>}
+            <div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="add-funds-amount"
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  aria-label="Other amount"
+                  value={PRESETS.includes(amountInput) ? "" : amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  placeholder="Other amount"
+                  className="h-12 min-w-0 flex-1 rounded-[14px] border border-border bg-bg px-3.5 type-body tabular-nums text-text placeholder:text-text-muted outline-none focus:border-accent"
+                />
+                <select
+                  aria-label="Pay with"
+                  value={selectedCurrency}
+                  onChange={(e) => setSelectedCurrency(e.target.value as TopUpCurrency)}
+                  className="h-12 shrink-0 rounded-[14px] border border-border bg-bg px-3 type-small font-semibold text-text outline-none focus:border-accent"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <button
-            onClick={handleAdd}
-            disabled={amount <= 0}
-            className="mt-5 h-[52px] w-full rounded-[16px] bg-accent type-body font-semibold text-on-accent disabled:opacity-40"
-          >
-            {status === "error" ? "Try again" : `Add ${formatMoney(amount, currency, hideAmounts)}`}
-          </button>
-        </>
-      )}
-    </BottomSheet>
+              <div className="mt-2 flex items-center justify-between type-caption">
+                <span className="text-text-muted">
+                  {checkingBalance
+                    ? `Checking ${selectedCurrency} balance…`
+                    : walletBalance !== null
+                      ? `You have ${hideAmounts ? "••••" : walletBalance.toFixed(2)} ${selectedCurrency} in your wallet`
+                      : `Could not read ${selectedCurrency} balance`}
+                </span>
+              </div>
+
+              {insufficientBalance && (
+                <p className="type-small mt-2 text-danger">
+                  That&apos;s more {selectedCurrency} than you have.{" "}
+                  {isMiniPay() && (
+                    <a href={MINIPAY_ADD_CASH_URL} className="font-semibold text-accent">
+                      Deposit in MiniPay
+                    </a>
+                  )}
+                </p>
+              )}
+            </div>
+
+            {status === "error" && <p className="type-small text-danger">{errorMsg}</p>}
+
+            <button
+              type="button"
+              onClick={handleBuy}
+              disabled={!canBuy}
+              className="h-14 w-full rounded-full bg-accent type-body font-semibold text-on-accent disabled:opacity-40"
+            >
+              {status === "error" ? "Try again" : hasValidAmount ? `Add ${formatMoney(parsedAmount)}` : "Add funds"}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
-

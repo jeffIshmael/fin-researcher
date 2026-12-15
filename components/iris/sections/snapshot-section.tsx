@@ -73,7 +73,6 @@ export function SnapshotSection({
           current={{ label: "This month", value: data.sent }}
           previous={{ label: "Last month", value: data.previousOutflow }}
           sentence={data.comparisonSentence}
-          currency={currency}
           hideAmounts={hideAmounts}
         />
 

@@ -1,5 +1,22 @@
-// TODO(backend): Replace MockBalanceService with real balance, add-funds, and welcome-balance endpoints.
-export const WELCOME_BALANCE_USD = 1.0;
+// TODO(backend): Replace MockBalanceService with server-side balances. This one lives in the browser,
+// so it is fine for building the experience but must not guard real money.
+import type { WalletScan } from "@/lib/iris/scan";
+
+/** Welcome balance by real activity in the last 90 days. The first matching row wins. */
+export const WELCOME_TIERS = [
+  { usd: 1.0, minTx: 20, minActiveDays: 8, minAgeDays: 30 },
+  { usd: 0.5, minTx: 5, minActiveDays: 3, minAgeDays: 7 },
+  { usd: 0.25, minTx: 1, minActiveDays: 1, minAgeDays: 0 },
+] as const;
+/** New or empty wallets, and wallets that could not be scanned yet. */
+export const STARTER_BALANCE_USD = 0.1;
+
+export function welcomeBalanceFor(scan: Pick<WalletScan, "txCount" | "activeDays" | "walletAgeDays">): number {
+  const tier = WELCOME_TIERS.find(
+    (t) => scan.txCount >= t.minTx && scan.activeDays >= t.minActiveDays && scan.walletAgeDays >= t.minAgeDays,
+  );
+  return tier?.usd ?? STARTER_BALANCE_USD;
+}
 
 export interface TopUpResult {
   topUpId: string;
@@ -8,69 +25,52 @@ export interface TopUpResult {
   error?: string;
 }
 
+/** Balances belong to a wallet: connect another wallet and you see that wallet's balance. */
 export interface BalanceService {
-  getBalance(): Promise<number>;
-  startTopUp(amountUsd: number): Promise<TopUpResult>;
-  getTopUpStatus(topUpId: string): Promise<TopUpResult>;
+  getBalance(wallet: string): Promise<number>;
+  /** Gives the welcome balance once per wallet and returns the current balance. */
+  grantWelcome(wallet: string, amountUsd: number): Promise<number>;
+  startTopUp(wallet: string, amountUsd: number): Promise<TopUpResult>;
 }
 
-const BALANCE_KEY = "iris_mock_balance_usd";
+const key = (wallet: string) => `iris_mock_balance_usd:${wallet.toLowerCase()}`;
 
-function readMockBalance(): number {
+function read(wallet: string): number | null {
   try {
-    if (typeof window !== "undefined") {
-      const raw = window.localStorage.getItem(BALANCE_KEY);
-      if (raw !== null) {
-        const n = Number(raw);
-        if (Number.isFinite(n) && n >= 0) return n;
-      }
-    }
+    const raw = window.localStorage.getItem(key(wallet));
+    const n = raw === null ? NaN : Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : null;
   } catch {
-    /* ignore */
+    return null;
   }
-  return WELCOME_BALANCE_USD;
 }
 
-function writeMockBalance(val: number): void {
+function write(wallet: string, val: number): void {
   try {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(BALANCE_KEY, val.toFixed(2));
-    }
+    window.localStorage.setItem(key(wallet), val.toFixed(2));
   } catch {
-    /* ignore */
+    /* storage unavailable */
   }
 }
 
 export class MockBalanceService implements BalanceService {
-  async getBalance(): Promise<number> {
-    return readMockBalance();
+  async getBalance(wallet: string): Promise<number> {
+    return read(wallet) ?? STARTER_BALANCE_USD;
   }
 
-  async startTopUp(amountUsd: number): Promise<TopUpResult> {
-    const current = readMockBalance();
-    const next = Math.round((current + amountUsd) * 100) / 100;
+  async grantWelcome(wallet: string, amountUsd: number): Promise<number> {
+    const current = read(wallet);
+    if (current !== null) return current;
+    write(wallet, amountUsd);
+    return amountUsd;
+  }
+
+  async startTopUp(wallet: string, amountUsd: number): Promise<TopUpResult> {
+    const next = Math.round(((read(wallet) ?? STARTER_BALANCE_USD) + amountUsd) * 100) / 100;
     await new Promise((r) => setTimeout(r, 900));
-    writeMockBalance(next);
-    return {
-      topUpId: `mock-${Date.now()}`,
-      status: "succeeded",
-      newBalanceUsd: next,
-    };
-  }
-
-  async getTopUpStatus(topUpId: string): Promise<TopUpResult> {
-    return {
-      topUpId,
-      status: "succeeded",
-      newBalanceUsd: readMockBalance(),
-    };
+    write(wallet, next);
+    return { topUpId: `mock-${Date.now()}`, status: "succeeded", newBalanceUsd: next };
   }
 }
 
 export const balanceService: BalanceService = new MockBalanceService();
-
-export function estimateQuestionsLeft(balanceUsd: number): number {
-  if (balanceUsd <= 0) return 0;
-  return Math.max(1, Math.round(balanceUsd / 0.0056));
-}
-

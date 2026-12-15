@@ -1,4 +1,5 @@
-import type { IrisChatMessage, MoneyWeather, SavedChat } from "@/lib/iris/types";
+import type { IrisChatMessage, SavedChat } from "@/lib/iris/types";
+import type { WalletScan } from "@/lib/iris/scan";
 
 const memoryFallback = new Map<string, string>();
 
@@ -37,9 +38,17 @@ const KEYS = {
   currency: "iris_currency",
   language: "iris_language",
   lastActiveAt: "iris_last_active_at",
-  weatherCache: "iris_weather_cache",
+  scan: "iris_scan",
+  displayName: "iris_display_name",
   theme: "iris_theme",
 } as const;
+
+// Names, chats and scans belong to one wallet, so switching wallets never shows someone else's.
+let walletScope = "";
+export function setStorageWallet(address: string): void {
+  walletScope = address.toLowerCase();
+}
+const scoped = (key: string) => (walletScope ? `${key}:${walletScope}` : key);
 
 export function getTheme(): "dark" | "light" {
   return readRaw(KEYS.theme) === "light" ? "light" : "dark";
@@ -67,7 +76,7 @@ export function setHideAmounts(hidden: boolean): void {
 
 // TODO(backend): sync saved person labels per wallet on the server.
 export function getSavedLabels(): Record<string, string> {
-  const raw = readRaw(KEYS.labels);
+  const raw = readRaw(scoped(KEYS.labels));
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw);
@@ -83,7 +92,7 @@ export function savePersonLabel(addressOrKey: string, label: string): Record<str
   const key = addressOrKey.toLowerCase();
   if (clean) next[key] = clean;
   else delete next[key];
-  writeRaw(KEYS.labels, JSON.stringify(next));
+  writeRaw(scoped(KEYS.labels), JSON.stringify(next));
   return next;
 }
 
@@ -101,7 +110,7 @@ export function dismissWrappedTeaserFor7Days(now = Date.now()): void {
 
 // TODO(backend): store past chat threads per wallet on the server.
 export function getPastChats(): SavedChat[] {
-  const raw = readRaw(KEYS.pastChats);
+  const raw = readRaw(scoped(KEYS.pastChats));
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
@@ -117,7 +126,7 @@ export function saveChatThread(id: string, messages: IrisChatMessage[]): SavedCh
   const title = userMsgs[0].text.trim().slice(0, 64);
   const existing = getPastChats().filter((c) => c.id !== id);
   const updated: SavedChat[] = [{ id, title, updatedAt: Date.now(), messages }, ...existing].slice(0, 25);
-  writeRaw(KEYS.pastChats, JSON.stringify(updated));
+  writeRaw(scoped(KEYS.pastChats), JSON.stringify(updated));
   return updated;
 }
 
@@ -148,24 +157,35 @@ export function touchLastActiveAt(now = Date.now()): void {
   writeRaw(KEYS.lastActiveAt, String(now));
 }
 
-export function getCachedWeather(): MoneyWeather | null {
-  const raw = readRaw(KEYS.weatherCache);
+export function getCachedScan(): WalletScan | null {
+  const raw = readRaw(scoped(KEYS.scan));
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as MoneyWeather;
+    const parsed = JSON.parse(raw) as WalletScan;
+    return Array.isArray(parsed?.findings) && parsed.findings.every((f) => typeof f?.kind === "string") ? parsed : null;
   } catch {
     return null;
   }
 }
 
-export function setCachedWeather(weather: MoneyWeather): void {
-  writeRaw(KEYS.weatherCache, JSON.stringify(weather));
+export function setCachedScan(scan: WalletScan): void {
+  writeRaw(scoped(KEYS.scan), JSON.stringify(scan));
+}
+
+export function getDisplayName(): string {
+  return readRaw(scoped(KEYS.displayName)) ?? "";
+}
+
+export function setDisplayName(name: string): void {
+  const clean = name.trim().slice(0, 24);
+  if (clean) writeRaw(scoped(KEYS.displayName), clean);
+  else removeRaw(scoped(KEYS.displayName));
 }
 
 export function deleteAllIrisData(): void {
-  removeRaw(KEYS.labels);
-  removeRaw(KEYS.pastChats);
+  removeRaw(scoped(KEYS.labels));
+  removeRaw(scoped(KEYS.pastChats));
   removeRaw(KEYS.wrappedDismissedUntil);
-  removeRaw(KEYS.weatherCache);
+  removeRaw(scoped(KEYS.displayName));
 }
 

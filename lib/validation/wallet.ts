@@ -11,6 +11,8 @@ function uniqueMatches(text: string, re: RegExp): string[] {
 }
 
 export interface WalletContext {
+  /** The signed-in person's own wallet, if any. */
+  own: string | null;
   active: string | null;
   addressesInLatest: string[];
   txHashesInLatest: string[];
@@ -18,15 +20,16 @@ export interface WalletContext {
 }
 
 /**
- * Wallets only ever come from chat text. The active wallet is the most recent
- * message that mentioned exactly one address. A message with several addresses
- * clears the context until the user clarifies.
+ * The active wallet is the one in the most recent message that mentioned exactly one address,
+ * otherwise the signed-in person's own wallet. A message with several addresses clears the
+ * context until the user clarifies.
  */
 export function resolveWalletContext(
   messages: { role: string; content: string }[],
+  own: string | null = null,
 ): WalletContext {
   const userMessages = messages.filter((m) => m.role === "user");
-  let active: string | null = null;
+  let active: string | null = own;
   let addressesInLatest: string[] = [];
   let txHashesInLatest: string[] = [];
 
@@ -41,6 +44,7 @@ export function resolveWalletContext(
   }
 
   return {
+    own,
     active,
     addressesInLatest,
     txHashesInLatest,

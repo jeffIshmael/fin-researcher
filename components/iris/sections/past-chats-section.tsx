@@ -18,7 +18,7 @@ export function PastChatsSection({
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-5 pb-[max(24px,env(safe-area-inset-bottom))]">
         {chats.length === 0 ? (
           <div className="rounded-[20px] border border-border bg-surface p-4">
-            <p className="type-body text-text-muted">No past chats yet.</p>
+            <p className="type-body text-text-muted">Your chats will be kept here, on this phone.</p>
           </div>
         ) : (
           chats.map((chat) => (

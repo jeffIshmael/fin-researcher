@@ -12,6 +12,17 @@
   --danger: #F4A3A3;
   --in: #4ADE80;
   --out: #FB923C;
+  --iris-fibre: #8F74C4;
+  --iris-light: #FFFFFF;
+  --iris-pupil: #101010;
+  /* Flat tints, one per topic, always with dark icons on top */
+  --tint-spending: #F9C07A;
+  --tint-flow: #93E3B0;
+  --tint-recurring: #9CCBF7;
+  --tint-fees: #F2E08A;
+  --tint-people: #F5AFC9;
+  --tint-statements: #D6C2F5;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
 }
 
@@ -27,6 +38,8 @@
   --danger: #DC2626;
   --in: #15803D;
   --out: #C2410C;
+  --iris-fibre: #4A2FC4;
+  --iris-pupil: #160B3A;
   color-scheme: light;
 }
 
@@ -43,7 +56,7 @@
   --color-in: var(--in);
   --color-out: var(--out);
 
-  --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: var(--font-figtree), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -107,6 +120,13 @@ body {
   outline-offset: 2px;
 }
 
+/* Text fields show focus on their own border instead */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
 /* Rendered Markdown inside Iris replies */
 .md {
   overflow-wrap: anywhere;
@@ -114,6 +134,14 @@ body {
   min-width: 0;
 }
 .md > :first-child { margin-top: 0; }
+/* The answer itself comes first, so it is set larger than the detail below it. */
+.md--lead > p:first-child {
+  font-size: 20px;
+  line-height: 27px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 0.45em;
+}
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0.5em 0; line-height: 1.5; }
 .md ul, .md ol { margin: 0.5em 0; padding-left: 1.25em; }
@@ -142,30 +170,65 @@ body {
 .md th, .md td { border: 1px solid var(--border); padding: 0.4em 0.5em; text-align: left; }
 .md th { background: var(--surface); font-weight: 600; }
 
-/* Iris Glyph */
+/* Iris's eye. Lids are a clip on the whole eye; the gaze moves the pupil and, a little less, the fibres. */
 .iris {
   width: var(--iris-size, 28px);
   height: var(--iris-size, 28px);
   display: block;
   flex-shrink: 0;
+  clip-path: ellipse(50% 50% at 50% 50%);
+  transition:
+    width 520ms var(--ease-out),
+    height 520ms var(--ease-out),
+    clip-path 320ms var(--ease-out);
 }
+.iris-gaze,
+.iris-fibres {
+  transition: transform 260ms var(--ease-out);
+}
+.iris-gaze { transform: translate(calc(var(--gx, 0) * 1px), calc(var(--gy, 0) * 1px)); }
+.iris-fibres { transform: translate(calc(var(--gx, 0) * 0.35px), calc(var(--gy, 0) * 0.35px)); }
 .iris-pupil {
   transform-box: fill-box;
   transform-origin: center;
+  transition: transform 420ms var(--ease-out);
 }
-.iris--thinking .iris-pupil {
-  animation: iris-breathe 1.8s ease-in-out infinite alternate;
+
+.iris--idle { animation: iris-blink 5.6s linear infinite; }
+@keyframes iris-blink {
+  0%, 93.5%, 97%, 100% { clip-path: ellipse(50% 50% at 50% 50%); }
+  95.2% { clip-path: ellipse(50% 3% at 50% 54%); }
+}
+
+.iris--listening .iris-gaze { transform: translate(0, 9px); }
+.iris--listening .iris-fibres { transform: translate(0, 3px); }
+.iris--listening .iris-pupil { transform: scale(1.22); }
+
+.iris--thinking .iris-gaze { animation: iris-scan 2.4s ease-in-out infinite; }
+.iris--thinking .iris-pupil { animation: iris-breathe 1.2s ease-in-out infinite alternate; }
+@keyframes iris-scan {
+  0%, 100% { transform: translate(-9px, 2px); }
+  50% { transform: translate(9px, 2px); }
 }
 @keyframes iris-breathe {
-  from { transform: scale(0.65); }
-  to { transform: scale(1.2); }
+  from { transform: scale(0.78); }
+  to { transform: scale(1.08); }
 }
-.iris--wake .iris-pupil {
-  animation: iris-wake 1000ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+.iris--happy { clip-path: ellipse(50% 31% at 50% 50%); }
+.iris--happy .iris-pupil { transform: scale(1.12); }
+
+.iris--wake { animation: iris-open 900ms var(--ease-out) both; }
+.iris--wake .iris-pupil { animation: iris-adjust 1100ms var(--ease-out) both; }
+@keyframes iris-open {
+  0%, 12% { clip-path: ellipse(50% 1.5% at 50% 50%); }
+  45% { clip-path: ellipse(50% 24% at 50% 50%); }
+  58% { clip-path: ellipse(50% 12% at 50% 50%); }
+  100% { clip-path: ellipse(50% 50% at 50% 50%); }
 }
-@keyframes iris-wake {
-  from { transform: scale(2.3); }
-  to { transform: scale(1); }
+@keyframes iris-adjust {
+  0%, 40% { transform: scale(1.75); }
+  100% { transform: scale(1); }
 }
 
 /* Streaming caret */
@@ -182,16 +245,6 @@ body {
   vertical-align: middle;
   margin-left: 4px;
   animation: caret-blink 1s infinite;
-}
-
-/* Skeleton pulse (solid surface, no shimmer gradient) */
-@keyframes skeleton-pulse {
-  0%, 100% { opacity: 0.55; }
-  50% { opacity: 1; }
-}
-.iris-skeleton {
-  background: var(--surface);
-  animation: skeleton-pulse 1.4s ease-in-out infinite;
 }
 
 /* Card / block fade-in in chat (160ms, opacity only) */
@@ -230,24 +283,30 @@ body {
   animation: sheet-rise 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
-/* Onboarding screen 3 pulse ring */
-@keyframes explain-ring {
-  0% { transform: scale(1); opacity: 1; }
-  100% { transform: scale(1.7); opacity: 0; }
+/* One line of text arriving, used for the first scan and the example chat */
+@keyframes line-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
 }
-.iris-explain-ring {
-  animation: explain-ring 700ms ease-out 2;
-}
+.iris-line-in { animation: line-in 420ms var(--ease-out) both; }
 
-/* Onboarding screen 4 scan ring */
-@keyframes scan-ring {
-  0% { transform: scale(0); opacity: 0.9; }
-  80% { opacity: 0.5; }
-  100% { transform: scale(1.4); opacity: 0; }
+/* Bars grow from the left once, when a card arrives */
+@keyframes bar-grow { from { transform: scaleX(0); } }
+.iris-bar { transform-origin: left; animation: bar-grow 620ms var(--ease-out) both; }
+
+/* Findings: one sentence per screen */
+.iris-finding {
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
-.iris-scan-ring {
-  animation: scan-ring 900ms ease-out 1 forwards;
-}
+@keyframes tick-in { from { opacity: 0; } }
+.iris-tick { animation: tick-in 240ms linear both; }
+
+/* Buttons and rows answer a press */
+button:not(:disabled):active { opacity: 0.72; }
 
 /* Wrapped reveal clip (first and last slide only) */
 @keyframes wrapped-reveal {
@@ -259,18 +318,20 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .iris--thinking .iris-pupil,
-  .iris--wake .iris-pupil,
+  *,
+  *::before,
+  *::after {
+    transition-duration: 1ms !important;
+  }
+  .iris,
+  .iris-gaze,
+  .iris-pupil,
   .iris-caret,
-  .iris-skeleton,
-  .iris-explain-ring,
-  .iris-scan-ring,
+  .iris-bar,
+  .iris-line-in,
+  .iris-tick,
   .iris-wrapped-reveal {
     animation: none !important;
-  }
-  .iris--thinking .iris-pupil,
-  .iris--wake .iris-pupil {
-    transform: scale(1);
   }
   .iris-block-enter,
   .iris-screen-in,

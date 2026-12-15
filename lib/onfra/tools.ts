@@ -16,7 +16,8 @@ export const PAID_TOOLS: Record<string, PaidToolMeta> = {
   generate_transaction_statement: {
     priceUsdt: "0.01",
     purpose: "Generate a PDF or CSV transaction statement and pin it to IPFS",
-    userCallable: true,
+    // Iris makes statements itself, privately and without x402 (see lib/ai/wallet-tools.ts).
+    userCallable: false,
   },
   explain_transaction: {
     priceUsdt: "0.02",
@@ -30,8 +31,6 @@ export const PAID_TOOLS: Record<string, PaidToolMeta> = {
     userCallable: false,
   },
 };
-
-export const isPaidTool = (name: string) => name in PAID_TOOLS;
 
 export { toolLabel, cardTitle } from "@/lib/onfra/tools-labels";
 
