@@ -306,6 +306,10 @@ select:focus-visible {
 @keyframes tick-in { from { opacity: 0; } }
 .iris-tick { animation: tick-in 240ms linear both; }
 
+/* Money Flow */
+@keyframes flow-orbit { to { transform: rotate(360deg); } }
+.flow-orbit { transform-box: fill-box; transform-origin: center; animation: flow-orbit 24s linear infinite; }
+
 /* Buttons and rows answer a press */
 button:not(:disabled):active { opacity: 0.72; }
 
@@ -331,9 +335,11 @@ button:not(:disabled):active { opacity: 0.72; }
   .iris-bar,
   .iris-line-in,
   .iris-tick,
-  .iris-wrapped-reveal {
+  .iris-wrapped-reveal,
+  .flow-orbit {
     animation: none !important;
   }
+  .flow-drop { display: none; }
   .iris-block-enter,
   .iris-screen-in,
   .iris-drawer-in,

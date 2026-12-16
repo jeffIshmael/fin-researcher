@@ -6,11 +6,14 @@ import { CHAINS, type Chain } from "@/lib/iris/chains";
 import { IconHistory, IconMenu, IconNewChat } from "@/components/iris/icons";
 
 export function ChatHeader({
+  showNetwork,
   inConversation,
   onOpenMenu,
   onNewChat,
   onPastChats,
 }: {
+  /** MiniPay only runs on one network, so there is nothing to choose there. */
+  showNetwork: boolean;
   inConversation: boolean;
   onOpenMenu: () => void;
   onNewChat: () => void;
@@ -24,7 +27,7 @@ export function ChatHeader({
         <IconMenu />
       </button>
       <p className="flex-1 pl-1 text-[19px] font-bold text-text">Iris</p>
-      <NetworkPicker chain={chain} onChange={setChain} />
+      {showNetwork && <NetworkPicker chain={chain} onChange={setChain} />}
       {inConversation ? (
         <button type="button" onClick={onNewChat} aria-label="New chat" className={button}>
           <IconNewChat />

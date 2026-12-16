@@ -1,9 +1,9 @@
 // Plain arithmetic over a ledger. No language model, no network, no guesses about what a payment was for.
 import type { Fee, Ledger, Payment } from "@/lib/wallet-data/ledger";
-import type { Period } from "@/lib/wallet-data/period";
+import { dayIn, startOf, type Period } from "@/lib/wallet-data/period";
 
-const DAY = 86_400_000;
 export const round2 = (n: number) => Math.round(n * 100) / 100;
+const DAY = 86_400_000;
 /** Fees are often fractions of a cent, so they keep more detail. */
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -13,8 +13,10 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-/** Real money in or out: priced, and not one leg of a swap. */
-export const counted = (p: Payment) => p.usd !== null && !p.swap;
+/** Under a cent. Nearly always an automatic payout or spam. */
+export const tiny = (p: Payment) => p.usd !== null && p.usd < 0.01;
+/** Real money in or out: priced, at least a cent, and not one leg of a swap. */
+export const counted = (p: Payment) => p.usd !== null && !p.swap && !tiny(p);
 const within = <T extends { at: number }>(xs: T[], p: Period) => xs.filter((x) => x.at >= p.from && x.at <= p.to);
 
 export function summarizeFees(ledger: Ledger, period: Period) {
@@ -108,23 +110,24 @@ export function findRecurring(ledger: Ledger, now = Date.now()): Recurring[] {
   return found.sort((a, b) => b.typical_usd / b.every_days - a.typical_usd / a.every_days).slice(0, 8);
 }
 
-export function monthlyHistory(ledger: Ledger, months: number, now = Date.now()) {
-  const end = new Date(now);
+export function monthlyHistory(ledger: Ledger, months: number, now = Date.now(), timeZone = "UTC") {
+  const [year, month] = dayIn(now, timeZone).split("-").map(Number);
   const rows = Array.from({ length: months }, (_, i) => {
-    const start = Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - (months - 1 - i), 1);
-    const next = Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - (months - 2 - i), 1);
+    const start = startOf(year, month - 1 - (months - 1 - i), 1, timeZone);
+    const next = startOf(year, month - (months - 1 - i), 1, timeZone);
     const list = within(ledger.payments, { from: start, to: next - 1 }).filter(counted);
-    return {
-      month: new Date(start).toISOString().slice(0, 7),
-      in_usd: round2(sum(list.filter((p) => p.direction === "in").map((p) => p.usd as number))),
-      out_usd: round2(sum(list.filter((p) => p.direction === "out").map((p) => p.usd as number))),
-      finished: next <= now,
-    };
+    const total = (d: "in" | "out") => round2(sum(list.filter((p) => p.direction === d).map((p) => p.usd as number)));
+    return { month: dayIn(start, timeZone).slice(0, 7), in_usd: total("in"), out_usd: total("out"), finished: next <= now };
   });
-  // The month still running, and months before the wallet was used, would drag the typical month down.
-  const firstUsed = rows.findIndex((r) => r.in_usd + r.out_usd > 0);
-  const full = rows.filter((r, i) => r.finished && firstUsed !== -1 && i >= firstUsed);
-  return { months: rows, typical_month_out_usd: full.length ? round2(median(full.map((r) => r.out_usd))) : null };
+  // The month still running, and months the wallet was not used, would say nothing about a typical one.
+  const full = rows.filter((r) => r.finished && r.in_usd + r.out_usd > 0);
+  const typical = (pick: (r: (typeof rows)[number]) => number) => (full.length ? round2(median(full.map(pick))) : null);
+  return {
+    months: rows,
+    typical_month_in_usd: typical((r) => r.in_usd),
+    typical_month_out_usd: typical((r) => r.out_usd),
+    typical_is_based_on: `${full.length} finished ${full.length === 1 ? "month" : "months"} with activity`,
+  };
 }
 
 // ---------- 2026 Wrapped ----------
@@ -228,21 +231,42 @@ export function reviewYear(ledger: Ledger, year: number, timeZone: string): Year
     lateNight,
     tiny,
     tinyUsd: round2(sum(outs.filter((p) => p.usd < 1).map((p) => p.usd))),
-    personality: list.length < 5 ? null : personalityOf(),
+    personality: personalityOf(list, timeZone),
     complete: ledger.complete,
   };
+}
 
-  /** The first habit that clearly stands out. Every reason is a number from the year. */
-  function personalityOf() {
-    const n = list.length;
-    if (lateNight / n >= 0.2) return { name: "The Night Owl", why: `${lateNight} of your ${n} payments happened after midnight and before 5am.` };
-    if (outs.length >= 8 && tiny / outs.length >= 0.5) return { name: "The Sprinkler", why: `${tiny} of the ${outs.length} payments you sent were under a dollar.` };
-    if (top && !top.isApp && top.times >= 4 && top.share >= 0.5) return { name: "The Loyal One", why: `${Math.round(top.share * 100)}% of what you sent went to one person.` };
-    if (received > 0 && sent <= received * 0.6) return { name: "The Keeper", why: `You held on to ${Math.round((1 - sent / received) * 100)}% of what came in.` };
-    if (busiestWeekday !== null && weekdays[busiestWeekday] / n >= 0.3) {
-      return { name: `The ${DAYS[busiestWeekday]} Regular`, why: `${weekdays[busiestWeekday]} of your ${n} payments landed on a ${DAYS[busiestWeekday]}.` };
-    }
-    if (byOther.size >= 12) return { name: "The Connector", why: `You sent money to ${byOther.size} different people and apps.` };
-    return { name: "The Steady Hand", why: `${n} payments, and no single habit runs the show.` };
+/** The first habit that clearly stands out. Every reason is a number from the payments given. */
+export function personalityOf(payments: Payment[], timeZone: string): { name: string; why: string } | null {
+  const local = localClock(timeZone);
+  const list = payments.filter(counted).map((p) => ({ usd: p.usd as number, out: p.direction === "out", other: p.other, isApp: p.otherIsApp, local: local(p.at) }));
+  const n = list.length;
+  if (n < 5) return null;
+  const outs = list.filter((p) => p.out);
+  const received = sum(list.filter((p) => !p.out).map((p) => p.usd));
+  const sent = sum(outs.map((p) => p.usd));
+  const lateNight = list.filter((p) => p.local.hour < 5).length;
+  const small = outs.filter((p) => p.usd < 1).length;
+  const weekdays = Array<number>(7).fill(0);
+  for (const p of list) weekdays[p.local.weekday]++;
+  const busiest = maxIndex(weekdays);
+  const others = new Map<string, { usd: number; times: number }>();
+  for (const p of outs) {
+    const o = others.get(p.other) ?? { usd: 0, times: 0 };
+    others.set(p.other, { usd: o.usd + p.usd, times: o.times + 1 });
   }
+  const people = new Set(outs.filter((p) => !p.isApp).map((p) => p.other));
+  const top = [...others].filter(([a]) => people.has(a)).map(([, o]) => o).sort((a, b) => b.usd - a.usd)[0];
+
+  if (lateNight / n >= 0.2) return { name: "The Night Owl", why: `${lateNight} of your ${n} payments happened after midnight and before 5am.` };
+  if (outs.length >= 8 && small / outs.length >= 0.5) return { name: "The Sprinkler", why: `${small} of the ${outs.length} payments you sent were under a dollar.` };
+  if (top && top.times >= 4 && top.usd / sent >= 0.5) return { name: "The Loyal One", why: `${Math.round((top.usd / sent) * 100)}% of what you sent went to one person.` };
+  if (received > 0 && sent <= received * 0.6) return { name: "The Keeper", why: `You held on to ${Math.round((1 - sent / received) * 100)}% of what came in.` };
+  // One busy day is not a habit: it takes three different dates.
+  const dates = new Set(payments.filter((p) => counted(p) && local(p.at).weekday === busiest).map((p) => dayIn(p.at, timeZone))).size;
+  if (busiest !== null && weekdays[busiest] / n >= 0.3 && dates >= 3) {
+    return { name: `The ${DAYS[busiest]} Regular`, why: `${weekdays[busiest]} of your ${n} payments landed on a ${DAYS[busiest]}.` };
+  }
+  if (others.size >= 12) return { name: "The Connector", why: `You sent money to ${others.size} different people and apps.` };
+  return { name: "The Steady Hand", why: `${n} payments, and no single habit runs the show.` };
 }

@@ -91,7 +91,7 @@ export function SafetySection({
               type="text"
               value={checkInput}
               onChange={(e) => setCheckInput(e.target.value)}
-              placeholder="Paste a wallet address"
+              placeholder="A wallet address"
               className="h-12 min-w-0 flex-1 rounded-[12px] border border-border bg-surface px-3.5 type-body text-text placeholder:text-text-muted outline-none focus:border-accent"
             />
             <button

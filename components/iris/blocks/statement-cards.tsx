@@ -33,7 +33,7 @@ export function StatementCard({
       const res = await fetch("/api/statement", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ walletAddress, period, format }),
+        body: JSON.stringify({ walletAddress, period, format, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       });
       if (!res.ok) throw new Error();
       const name = `iris-statement-${period.replace(/[^0-9a-z-]+/gi, "-")}.${format}`;

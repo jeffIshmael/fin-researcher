@@ -12,10 +12,13 @@ const DAY = 86_400_000;
 const wallet = { type: "string", pattern: "^0x[0-9a-fA-F]{40}$", description: "Full wallet address" };
 const period = { type: "string", description: "30d, 1y, all, 2026 (a year), 2026-11 (a month) or 2026-11-01/2026-11-30" };
 
-function define(name: string, description: string, properties: Record<string, unknown>): OpenAI.Chat.Completions.ChatCompletionTool {
+function define(name: string, description: string, properties: Record<string, unknown>): OpenAI.Responses.FunctionTool {
   return {
     type: "function",
-    function: { name, description, parameters: { type: "object", properties: { wallet_address: wallet, ...properties }, required: ["wallet_address"] } },
+    name,
+    description,
+    parameters: { type: "object", properties: { wallet_address: wallet, ...properties }, required: ["wallet_address"] },
+    strict: false,
   };
 }
 
@@ -35,7 +38,7 @@ export const WALLET_TOOLS = [
   ),
   define("get_network_fees", "Network fees this wallet paid in a period: total, average, highest, and share of money sent.", { period }),
   define("find_recurring_payments", "Payments to or from the same person or app that repeat at a steady pace over the last year, with the next expected date.", {}),
-  define("get_monthly_history", "Money in and out for each recent month, and a typical month's spending.", {
+  define("get_monthly_history", "Money in and out for each recent month, and what is typical for a month, in and out.", {
     months: { type: "integer", minimum: 2, maximum: 12, description: "Default 6" },
   }),
   define("prepare_statement", "Offers a downloadable statement of every payment in a period, as PDF or CSV.", {
@@ -44,7 +47,7 @@ export const WALLET_TOOLS = [
   }),
 ];
 
-const NAMES = new Set(WALLET_TOOLS.map((t) => (t.type === "function" ? t.function.name : "")));
+const NAMES = new Set(WALLET_TOOLS.map((t) => t.name));
 export const isWalletTool = (name: string) => NAMES.has(name);
 
 const int = (v: unknown, min: number, max: number, fallback: number) =>

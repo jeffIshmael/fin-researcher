@@ -5,13 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { uid } from "@/lib/utils";
 import type { IrisChatMessage, SectionId, TransactionItem } from "@/lib/iris/types";
 import type { WalletScan } from "@/lib/iris/scan";
-import { aliasFor } from "@/lib/iris/alias";
 import { balanceService, STARTER_BALANCE_USD, welcomeBalanceFor } from "@/lib/iris/balance";
 import { fetchScan } from "@/lib/iris/fetch-scan";
 import {
   deleteAllIrisData,
   getCachedScan,
-  getDisplayName,
   getHideAmounts,
   getOnboarded,
   getPastChats,
@@ -20,7 +18,6 @@ import {
   saveChatThread,
   savePersonLabel,
   setCachedScan,
-  setDisplayName as persistDisplayName,
   setHideAmounts as persistHideAmounts,
   setOnboarded,
   setStorageWallet,
@@ -39,6 +36,12 @@ const WrappedViewer = dynamic(() => import("@/components/iris/wrapped-viewer").t
 const AddFundsSheet = dynamic(() => import("@/components/iris/sheets/add-funds-sheet").then((m) => m.AddFundsSheet), { ssr: false });
 const ExplainSheet = dynamic(() => import("@/components/iris/sheets/explain-sheet").then((m) => m.ExplainSheet), { ssr: false });
 const NameSheet = dynamic(() => import("@/components/iris/sheets/name-sheet").then((m) => m.NameSheet), { ssr: false });
+const MyIrisSection = dynamic(() => import("@/components/iris/sections/my-iris-section").then((m) => m.MyIrisSection), { ssr: false });
+const MoneyFlowSection = dynamic(() => import("@/components/iris/sections/money-flow-section").then((m) => m.MoneyFlowSection), { ssr: false });
+const PeopleSection = dynamic(() => import("@/components/iris/sections/people-section").then((m) => m.PeopleSection), { ssr: false });
+const TokensSection = dynamic(() => import("@/components/iris/sections/tokens-section").then((m) => m.TokensSection), { ssr: false });
+const TransactionsSection = dynamic(() => import("@/components/iris/sections/transactions-section").then((m) => m.TransactionsSection), { ssr: false });
+const StatementsSection = dynamic(() => import("@/components/iris/sections/statements-section").then((m) => m.StatementsSection), { ssr: false });
 const PastChatsSection = dynamic(() => import("@/components/iris/sections/past-chats-section").then((m) => m.PastChatsSection), { ssr: false });
 const SettingsSection = dynamic(() => import("@/components/iris/sections/settings-section").then((m) => m.SettingsSection), { ssr: false });
 const HowIrisKnowsSection = dynamic(
@@ -94,7 +97,7 @@ export function AppShell() {
       />
     );
   } else if (!auth.authenticated) {
-    screen = <AuthScreen environment={auth.environment} configured={auth.configured} settingUp={auth.settingUp} onSignIn={auth.login} onCreateWallet={auth.createWallet} onSignOut={auth.logout} />;
+    screen = <AuthScreen {...auth} />;
   } else {
     // Keyed by wallet: switching wallets starts clean with that wallet's own balance, names and chats.
     screen = (
@@ -140,12 +143,11 @@ function SignedIn({
   // This only ever renders in the browser, after the splash, so storage is safe to read here.
   const [saved] = useState(() => {
     setStorageWallet(walletAddress);
-    return { scan: getCachedScan(), labels: getSavedLabels(), name: getDisplayName() };
+    return { scan: getCachedScan(), labels: getSavedLabels() };
   });
   const [scan, setScan] = useState<WalletScan | null>(saved.scan);
   const [introDone, setIntroDone] = useState(saved.scan !== null);
   const [labels, setLabels] = useState(saved.labels);
-  const [displayName, setDisplayName] = useState(saved.name);
   const [balanceUsd, setBalanceUsd] = useState(STARTER_BALANCE_USD);
 
   const [chatId, setChatId] = useState(uid);
@@ -154,6 +156,8 @@ function SignedIn({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId | null>(null);
+  /** Set when another page opens Transactions about one wallet. Going back returns to that page. */
+  const [transactionsFor, setTransactionsFor] = useState<{ person: string; from: SectionId } | null>(null);
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [explainTx, setExplainTx] = useState<TransactionItem | null>(null);
   const [namingAddress, setNamingAddress] = useState<string | null>(null);
@@ -202,6 +206,27 @@ function SignedIn({
     setChatId(uid());
   }
 
+  const page = {
+    walletAddress,
+    labels,
+    hideAmounts,
+    onAsk: (question: string) => {
+      setActiveSection(null);
+      setTransactionsFor(null);
+      setPendingPrompt(question);
+    },
+    onNamePerson: setNamingAddress,
+    onSeeTransactions: (address: string) => {
+      setTransactionsFor(activeSection ? { person: address, from: activeSection } : null);
+      setActiveSection("transactions");
+    },
+    onToast: setToast,
+    onBack: () => {
+      setActiveSection(transactionsFor?.from ?? null);
+      setTransactionsFor(null);
+    },
+  };
+
   async function copyAddress() {
     try {
       await navigator.clipboard.writeText(walletAddress);
@@ -232,9 +257,9 @@ function SignedIn({
         messages={messages}
         setMessages={setMessages}
         scan={scan}
-        name={displayName || aliasFor(walletAddress)}
         balanceUsd={balanceUsd}
         walletAddress={walletAddress}
+        inMiniPay={inMiniPay}
         currency="USD"
         language="en"
         hideAmounts={hideAmounts}
@@ -254,6 +279,12 @@ function SignedIn({
 
       {activeSection && (
         <div className="absolute inset-0 z-30 bg-bg">
+          {activeSection === "my-iris" && <MyIrisSection {...page} />}
+          {activeSection === "money-flow" && <MoneyFlowSection {...page} />}
+          {activeSection === "people" && <PeopleSection {...page} />}
+          {activeSection === "tokens" && <TokensSection {...page} />}
+          {activeSection === "transactions" && <TransactionsSection {...page} person={transactionsFor?.person ?? null} />}
+          {activeSection === "statements" && <StatementsSection walletAddress={walletAddress} onToast={setToast} onBack={page.onBack} />}
           {activeSection === "past-chats" && (
             <PastChatsSection
               chats={getPastChats()}
@@ -267,21 +298,13 @@ function SignedIn({
           )}
           {activeSection === "settings" && (
             <SettingsSection
-              displayName={displayName}
-              generatedName={aliasFor(walletAddress)}
               theme={theme}
               hideAmounts={hideAmounts}
-              onChangeName={(name) => {
-                persistDisplayName(name);
-                setDisplayName(getDisplayName());
-              }}
               onToggleTheme={onToggleTheme}
               onToggleHideAmounts={onToggleHideAmounts}
-              onCopyAddress={inMiniPay ? undefined : () => void copyAddress()}
               onDeleteData={() => {
                 deleteAllIrisData();
                 setLabels({});
-                setDisplayName("");
                 startNewChat();
                 setActiveSection(null);
                 setToast("Deleted");
@@ -299,7 +322,7 @@ function SignedIn({
         balanceUsd={balanceUsd}
         hideAmounts={hideAmounts}
         walletAddress={walletAddress}
-        displayName={displayName}
+        onCopyAddress={inMiniPay ? undefined : () => void copyAddress()}
         onClose={() => setMenuOpen(false)}
         onNewChat={startNewChat}
         onSelectSection={(id) => (id === "wrapped" ? setWrappedOpen(true) : setActiveSection(id))}

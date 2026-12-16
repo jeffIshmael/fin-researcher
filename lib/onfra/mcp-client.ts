@@ -40,9 +40,9 @@ export function looksLikePaymentError(text: string): boolean {
  * runs `fn`, then always closes the client/transport.
  */
 export async function withMcp<T>(fn: (session: McpSession) => Promise<T>): Promise<T> {
-  const { mcpUrl } = getServerEnv();
+  const { mcpUrl, mcpHeaders } = getServerEnv();
   const client = new Client({ name: "financial-researcher", version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(mcpUrl));
+  const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: mcpHeaders } });
 
   try {
     try {

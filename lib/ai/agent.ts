@@ -1,4 +1,4 @@
-import type OpenAI from "openai";
+import OpenAI, { OpenAIError } from "openai";
 import { LIMITS } from "@/lib/config";
 import { getServerEnv } from "@/lib/env";
 import { errorMessage, isRecord } from "@/lib/utils";
@@ -22,11 +22,10 @@ import type {
   ChatStreamEvent,
 } from "@/lib/types";
 
-type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
-type ChatTool = OpenAI.Chat.Completions.ChatCompletionTool;
-type ToolCall = OpenAI.Chat.Completions.ChatCompletionMessageToolCall;
-type FunctionToolCall = Extract<ToolCall, { type: "function" }>;
-type CreateParams = OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming;
+type Input = OpenAI.Responses.ResponseInputItem;
+type FunctionTool = OpenAI.Responses.FunctionTool;
+type FunctionCall = OpenAI.Responses.ResponseFunctionToolCall;
+type StreamParams = Parameters<OpenAI["responses"]["stream"]>[0];
 
 export interface Outcome {
   ok: boolean;
@@ -37,8 +36,6 @@ export interface Outcome {
 
 export type Emit = (event: ChatStreamEvent) => void;
 
-const isFunctionCall = (c: ToolCall): c is FunctionToolCall => c.type === "function";
-
 function parseArgs(raw: string): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(raw || "{}");
@@ -48,41 +45,55 @@ function parseArgs(raw: string): Record<string, unknown> | null {
   }
 }
 
-/** Runs one model turn, sending words to the person as they are written. */
-async function complete(convo: Msg[], emit: Emit, signal: AbortSignal, tools?: ChatTool[]) {
+/**
+ * Runs one model turn, sending words to the person as they are written.
+ * Uses the Responses API: newer models refuse tools together with reasoning on Chat Completions.
+ */
+async function complete(convo: Input[], emit: Emit, signal: AbortSignal, tools: FunctionTool[] = []) {
   const env = getServerEnv();
-  const params: CreateParams = {
+  const reasons = env.reasoningEffort !== "" && env.reasoningEffort !== "none";
+  const params: StreamParams = {
     model: env.model,
-    messages: convo,
-    max_completion_tokens: LIMITS.maxCompletionTokens,
-    stream: true,
+    input: convo,
+    max_output_tokens: LIMITS.maxOutputTokens,
+    // Nothing about a person's wallet is kept at OpenAI for later turns.
+    store: false,
+    ...(env.reasoningEffort && { reasoning: { effort: env.reasoningEffort as OpenAI.ReasoningEffort } }),
+    // Lets the model pick up its own thinking after a tool answers.
+    ...(reasons && { include: ["reasoning.encrypted_content" as const] }),
+    ...(tools.length > 0 && { tools, tool_choice: "auto" as const }),
   };
-  if (env.reasoningEffort) {
-    params.reasoning_effort = env.reasoningEffort as CreateParams["reasoning_effort"];
-  }
-  if (tools && tools.length > 0) {
-    params.tools = tools;
-    params.tool_choice = "auto";
-  }
   let wrote = false;
-  const stream = getOpenAI().chat.completions.stream(params, { signal });
-  stream.on("content", (delta) => {
-    if (!delta) return;
+  const stream = getOpenAI().responses.stream(params, { signal });
+  stream.on("response.output_text.delta", (e) => {
+    if (!e.delta) return;
     wrote = true;
-    emit({ kind: "token", text: delta });
+    emit({ kind: "token", text: e.delta });
   });
-  const message = (await stream.finalChatCompletion()).choices[0]?.message;
-  return { message, wrote };
+  const response = await stream.finalResponse();
+  if (response.status === "failed") throw new OpenAIError(response.error?.message ?? "The model failed without a reason.");
+
+  const calls: FunctionCall[] = [];
+  const carry: Input[] = [];
+  for (const item of response.output) {
+    if (item.type === "function_call") {
+      calls.push(item);
+      carry.push({ type: "function_call", call_id: item.call_id, name: item.name, arguments: item.arguments });
+    } else if (item.type === "reasoning" && item.encrypted_content) {
+      carry.push(item);
+    }
+  }
+  return { calls, carry, wrote };
 }
 
 async function executeTool(
-  mcp: McpSession,
+  mcp: McpSession | null,
   tools: McpTool[],
   name: string,
   args: Record<string, unknown>,
 ): Promise<Outcome> {
   const tool = tools.find((t) => t.name === name);
-  if (!tool) return { ok: false, error: `Tool "${name}" is not available on the OnFRA server.` };
+  if (!mcp || !tool) return { ok: false, error: `Tool "${name}" is not available on the OnFRA server.` };
 
   const invalid = validateArgs(tool, args);
   if (invalid) return { ok: false, error: `Invalid arguments: ${invalid}` };
@@ -99,25 +110,32 @@ async function executeTool(
   }
 }
 
-function toModelMessages(messages: ApiMessage[], wallet: WalletContext): Msg[] {
+function toModelMessages(messages: ApiMessage[], wallet: WalletContext): Input[] {
   return [
     { role: "system", content: SYSTEM_PROMPT },
     { role: "system", content: buildContextMessage(wallet) },
-    ...messages.map((m): Msg => ({ role: m.role, content: m.content })),
+    ...messages.map((m): Input => ({ role: m.role, content: m.content })),
   ];
 }
 
 export async function runAgent(input: ChatRequestBody, emit: Emit, signal: AbortSignal): Promise<void> {
   const wallet = resolveWalletContext(input.messages, input.walletAddress ?? null);
-  await withMcp(async (mcp) => {
-    const tools = await getTools(mcp);
-    await runLoop(mcp, tools, input.messages, wallet, emit, signal);
-  });
+  try {
+    await withMcp(async (mcp) => {
+      const tools = await getTools(mcp);
+      await runLoop(mcp, tools, input.messages, wallet, emit, signal);
+    });
+  } catch (e) {
+    // Only connecting can throw this. Iris's own tools still work without OnFRA, so she answers with those.
+    if (!(e instanceof McpError)) throw e;
+    console.error("[chat] OnFRA is unreachable, answering without it:", errorMessage(e));
+    await runLoop(null, [], input.messages, wallet, emit, signal);
+  }
   emit({ kind: "done" });
 }
 
 async function runLoop(
-  mcp: McpSession,
+  mcp: McpSession | null,
   tools: McpTool[],
   messages: ApiMessage[],
   wallet: WalletContext,
@@ -129,23 +147,20 @@ async function runLoop(
   const done = new Map<string, Promise<string>>(); // dedupe identical calls within one request
 
   for (let round = 0; round < LIMITS.maxToolRounds; round++) {
-    const { message: msg, wrote } = await complete(convo, emit, signal, openaiTools);
-    if (!msg) throw new Error("The model returned no response.");
-
-    const calls = (msg.tool_calls ?? []).filter(isFunctionCall);
+    const { calls, carry, wrote } = await complete(convo, emit, signal, openaiTools);
     if (calls.length === 0) {
       if (!wrote) emit({ kind: "token", text: "I couldn't work that one out. Could you ask it another way?" });
       return;
     }
     if (wrote) emit({ kind: "reset" });
 
-    convo.push({ role: "assistant", content: msg.content, tool_calls: msg.tool_calls });
+    convo.push(...carry);
 
     // Independent lookups run side by side.
     const results = await Promise.all(
       calls.map((call) => {
-        const name = call.function.name;
-        const args = parseArgs(call.function.arguments);
+        const name = call.name;
+        const args = parseArgs(call.arguments);
         if (!args) return Promise.resolve(JSON.stringify({ error: "Tool arguments were not valid JSON." }));
         const key = `${name}:${JSON.stringify(args)}`;
         let pending = done.get(key);
@@ -158,7 +173,7 @@ async function runLoop(
                 error: outcome.paymentRequired ? "This lookup is not available in Iris yet." : (outcome.error ?? "Tool failed."),
               });
             }
-            emit({ kind: "card", card: { id: call.id, tool: name, title: cardTitle(name), data: trimForClient(outcome.data) } });
+            emit({ kind: "card", card: { id: call.call_id, tool: name, title: cardTitle(name), data: trimForClient(outcome.data) } });
             return stringifyForModel(outcome.data);
           });
           done.set(key, pending);
@@ -166,7 +181,7 @@ async function runLoop(
         return pending;
       }),
     );
-    calls.forEach((call, i) => convo.push({ role: "tool", tool_call_id: call.id, content: results[i] }));
+    calls.forEach((call, i) => convo.push({ type: "function_call_output", call_id: call.call_id, output: results[i] }));
     emit({ kind: "status", text: "Putting it into words…" });
   }
 

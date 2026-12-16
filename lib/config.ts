@@ -9,7 +9,8 @@ export const LIMITS = {
   maxMessageChars: 4000,
   maxHistory: 20,
   maxToolRounds: 5,
-  maxCompletionTokens: 4000,
+  /** Includes the model's own thinking, so it is far more than an answer needs. */
+  maxOutputTokens: 8000,
   mcpConnectTimeoutMs: 15_000,
   mcpCallTimeoutMs: 45_000,
   toolCacheMs: 5 * 60_000,

@@ -32,6 +32,8 @@ export interface ChatRequestBody {
   messages: ApiMessage[];
   /** The signed-in person's own wallet. */
   walletAddress?: string;
+  /** Where they are, so "today" means their today. */
+  timeZone?: string;
 }
 
 /** What /api/chat streams, one JSON object per line. The new OnFRA backend can speak the same protocol. */

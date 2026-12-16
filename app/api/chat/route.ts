@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import OpenAI from "openai";
+import { APIError, OpenAIError } from "openai";
 import { LIMITS } from "@/lib/config";
 import { missingConfig } from "@/lib/env";
 import { errorMessage, isRecord } from "@/lib/utils";
 import { runAgent } from "@/lib/ai/agent";
+import { askAgent, usesAgent } from "@/lib/onfra/agent";
 import { McpError } from "@/lib/onfra/mcp-client";
 import type { ApiMessage, ChatErrorResponse, ChatRequestBody, ChatStreamEvent } from "@/lib/types";
 
@@ -36,16 +37,18 @@ function parseBody(raw: unknown): ChatRequestBody | string {
   const walletAddress =
     typeof raw.walletAddress === "string" && /^0x[0-9a-fA-F]{40}$/.test(raw.walletAddress) ? raw.walletAddress : undefined;
 
-  return { messages: bounded, walletAddress };
+  const timeZone = typeof raw.timeZone === "string" && raw.timeZone.length <= 60 ? raw.timeZone : undefined;
+
+  return { messages: bounded, walletAddress, timeZone };
 }
 
 function toErrorEvent(e: unknown): ChatStreamEvent {
   if (e instanceof McpError) {
     return { kind: "error", code: "mcp_unavailable", message: "I couldn't reach your wallet data just now. Try again in a moment." };
   }
-  if (e instanceof OpenAI.APIError) {
+  if (e instanceof OpenAIError) {
     // The cause is in the server log; people only need to know what to do next.
-    const busy = e.status === 429;
+    const busy = e instanceof APIError && e.status === 429;
     return {
       kind: "error",
       code: busy ? "llm_rate" : "llm_error",
@@ -53,6 +56,44 @@ function toErrorEvent(e: unknown): ChatStreamEvent {
     };
   }
   return { kind: "error", code: "internal", message: "Something went wrong on my side. Try again in a moment." };
+}
+
+const NDJSON = { "content-type": "application/x-ndjson", "cache-control": "no-store" };
+
+/** Passes the question to the OnFRA agent and its answer back, word by word. What it cost stays on the server. */
+async function throughAgent(body: ChatRequestBody, signal: AbortSignal): Promise<Response> {
+  let res: Response;
+  try {
+    res = await askAgent("chat", { ...body, name: "Iris" }, signal);
+  } catch (e) {
+    console.error("[chat] the agent could not be reached:", errorMessage(e));
+    return fail(502, "agent_unavailable", "I couldn't reach my tools just now. Try again in a moment.");
+  }
+  if (!res.ok || !res.body) {
+    console.error(`[chat] the agent answered ${res.status}${res.status === 401 ? ": ONFRA_AGENT_KEY does not match its IRIS_API_KEY" : ""}`);
+    const busy = res.status === 429 || res.status === 503;
+    return fail(res.status === 429 ? 429 : 502, busy ? "busy" : "agent_error", busy ? "I'm getting a lot of questions right now. Try again in a minute." : "I couldn't finish that answer. Try again in a moment.");
+  }
+  const encoder = new TextEncoder();
+  let rest = "";
+  const line = (text: string) => {
+    if (!text.trim()) return "";
+    const event = JSON.parse(text) as ChatStreamEvent;
+    return `${event.kind === "done" ? JSON.stringify({ kind: "done" }) : text}\n`;
+  };
+  const lines = new TransformStream<string, Uint8Array>({
+    transform(chunk, out) {
+      const parts = (rest + chunk).split("\n");
+      rest = parts.pop() ?? "";
+      const ready = parts.map(line).join("");
+      if (ready) out.enqueue(encoder.encode(ready));
+    },
+    flush(out) {
+      const ready = line(rest);
+      if (ready) out.enqueue(encoder.encode(ready));
+    },
+  });
+  return new Response(res.body.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).pipeThrough(lines), { headers: NDJSON });
 }
 
 /** Streams newline-delimited ChatStreamEvent objects. */
@@ -72,6 +113,8 @@ export async function POST(req: Request) {
 
   const body = parseBody(raw);
   if (typeof body === "string") return fail(400, "bad_request", body);
+
+  if (usesAgent()) return throughAgent(body, req.signal);
 
   const abort = new AbortController();
   req.signal.addEventListener("abort", () => abort.abort());
@@ -98,5 +141,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
+  return new Response(stream, { headers: NDJSON });
 }

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { YearReview } from "@/lib/wallet-data/insights";
 import { formatFee, formatMoney, resolvePersonLabel } from "@/lib/iris/adapter";
+import { shareOrSave } from "@/lib/iris/share-file";
 import { renderWrappedSharePng, shareFacts } from "@/lib/iris/share-card";
 import { IconClose } from "@/components/iris/icons";
 import { IrisChart } from "@/components/iris/iris-chart";
@@ -255,21 +256,7 @@ export function WrappedViewer({
     const blob = await renderWrappedSharePng(review, { showAmounts: shareAmounts, name: shareName ? topName : null });
     if (!blob) return onToast("Couldn't make the picture. Try again.");
     const file = new File([blob], `iris-${review.year}-wrapped.png`, { type: "image/png" });
-    if (navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file] });
-        return;
-      } catch (e) {
-        if (e instanceof Error && e.name === "AbortError") return;
-      }
-    }
-    const url = URL.createObjectURL(file);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = file.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
-    onToast("Picture saved");
+    if ((await shareOrSave(file)) === "saved") onToast("Picture saved");
   }
 
   const message = failed

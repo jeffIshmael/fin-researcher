@@ -23,3 +23,12 @@ export function uid(): string {
 export function shortenHex(v: string): string {
   return /^0x[0-9a-fA-F]{40,}$/.test(v) ? `${v.slice(0, 6)}…${v.slice(-4)}` : v;
 }
+
+/** A real time zone name, or UTC. */
+export function validZone(raw: unknown): string {
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: String(raw) }).resolvedOptions().timeZone;
+  } catch {
+    return "UTC";
+  }
+}

@@ -68,6 +68,8 @@ export function periodInWords(raw: unknown): string {
     return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   }
   if ((m = s.match(/^(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/))) return `${date(m[1])} to ${date(m[2])}`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return date(s);
+  if (/^(today|yesterday|(this|last) (month|year))$/.test(s)) return s.charAt(0).toUpperCase() + s.slice(1);
   if (/^\d{4}$/.test(s)) return s;
   if (s.startsWith("all")) return "All time";
   return "This period";
@@ -190,7 +192,7 @@ export function mapResultCardToBlocks(card: ResultCardData, labels: Record<strin
           },
         ];
       });
-      return items.length > 0 ? [{ type: "payments", items }] : [];
+      return items.length > 0 ? [{ type: "payments", wallet: str(data.wallet_address), items }] : [];
     }
 
     case "find_recurring_payments": {
@@ -284,5 +286,5 @@ export function askIris(history: IrisChatMessage[], context: IrisContext, signal
     .filter((m) => !m.error && !m.isGreeting && m.text.trim().length > 0)
     .slice(-20)
     .map((m) => ({ role: m.role, content: m.text }));
-  return streamChat({ messages, walletAddress: context.walletAddress || undefined }, context.labels, signal);
+  return streamChat({ messages, walletAddress: context.walletAddress || undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, context.labels, signal);
 }

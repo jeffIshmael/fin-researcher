@@ -1,17 +1,19 @@
-import { aliasFor } from "@/lib/iris/alias";
+import { shortAddress } from "@/lib/iris/alias";
+import { IconCopy } from "@/components/iris/icons";
 
-/** Who is signed in. Shows a name, never the wallet address: MiniPay does not allow addresses on screen. */
-export function WalletPill({ address, displayName }: { address: string; displayName?: string }) {
-  const name = displayName || (address ? aliasFor(address) : "Guest");
+/** The signed-in wallet, with a copy button. Browsers only: MiniPay does not allow addresses on screen. */
+export function WalletPill({ address, onCopy }: { address: string; onCopy: () => void }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-2.5">
-      <span
-        aria-hidden
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent type-small font-bold text-on-accent"
+    <div className="flex items-center justify-between gap-3">
+      <span className="type-headline tabular-nums text-text">{shortAddress(address)}</span>
+      <button
+        type="button"
+        onClick={onCopy}
+        aria-label="Copy my wallet address"
+        className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-text-muted"
       >
-        {name.charAt(0).toUpperCase()}
-      </span>
-      <span className="type-headline truncate text-text">{name}</span>
-    </span>
+        <IconCopy className="h-5 w-5" />
+      </button>
+    </div>
   );
 }

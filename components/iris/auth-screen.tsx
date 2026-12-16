@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, type ReactNode } from "react";
-import type { SignInMethod } from "@/components/iris/privy-provider";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { IrisAuthContextValue } from "@/components/iris/privy-provider";
+import { signInProblem, type SignInActions } from "@/lib/iris/sign-in";
 import { INTRO_PROMISE } from "@/lib/iris/voice";
 import { IconMail, IconWallet } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
@@ -14,8 +15,8 @@ function Frame({ eye, title, body, children }: { eye: "idle" | "thinking"; title
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-bg px-6 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(32px,env(safe-area-inset-top))]">
       <div className="flex flex-1 flex-col justify-center pb-8">
-        <IrisGlyph size={128} state={eye} ariaLabel="Iris" />
-        <h1 className="type-display mt-7 text-text">{title}</h1>
+        <IrisGlyph size={112} state={eye} ariaLabel="Iris" />
+        <h1 className="type-display mt-6 text-balance text-text">{title}</h1>
         <p className="type-body mt-2 text-text-muted">{body}</p>
       </div>
       {children}
@@ -23,8 +24,8 @@ function Frame({ eye, title, body, children }: { eye: "idle" | "thinking"; title
   );
 }
 
-const MAIN = "flex h-14 w-full items-center justify-center gap-3 rounded-full bg-accent type-body font-semibold text-on-accent";
-const OTHER = "flex h-14 w-full items-center justify-center gap-3 rounded-full border border-border bg-surface type-body font-semibold text-text";
+const MAIN = "flex h-14 shrink-0 w-full items-center justify-center gap-3 rounded-full bg-accent type-body font-semibold text-on-accent disabled:opacity-60";
+const OTHER = "flex h-14 shrink-0 w-full items-center justify-center gap-3 rounded-full border border-border bg-surface type-body font-semibold text-text disabled:opacity-60";
 
 function SettingUp({ onCreateWallet, onSignOut }: { onCreateWallet: () => Promise<void>; onSignOut: () => Promise<void> }) {
   const [stuck, setStuck] = useState(false);
@@ -52,7 +53,7 @@ function SettingUp({ onCreateWallet, onSignOut }: { onCreateWallet: () => Promis
                 .catch(() => {})
                 .finally(() => setBusy(false));
             }}
-            className={`${MAIN} disabled:opacity-60`}
+            className={MAIN}
           >
             {busy ? "Making your wallet…" : "Try again"}
           </button>
@@ -65,62 +66,228 @@ function SettingUp({ onCreateWallet, onSignOut }: { onCreateWallet: () => Promis
   );
 }
 
+function Problem({ children }: { children: string | null }) {
+  return (
+    <p role="alert" className="type-small text-text empty:hidden">
+      {children}
+    </p>
+  );
+}
+
+const CODE_LENGTH = 6;
+const RESEND_AFTER_S = 30;
+
+/** The code from the email. Checks itself as soon as the last digit is in. */
+function EnterCode({ email, signIn, onBack }: { email: string; signIn: SignInActions; onBack: () => void }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [wait, setWait] = useState(RESEND_AFTER_S);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (wait === 0) return;
+    const t = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  // The field is off while a code is checked, which drops the keyboard. Bring it back after a wrong code.
+  useEffect(() => {
+    if (!busy) input.current?.focus();
+  }, [busy]);
+
+  async function change(raw: string) {
+    const next = raw.replace(/\D/g, "").slice(0, CODE_LENGTH);
+    setCode(next);
+    setProblem(null);
+    if (next.length < CODE_LENGTH) return;
+    setBusy(true);
+    try {
+      // Stays busy on success: the next screen takes over.
+      await signIn.confirmEmailCode(next);
+    } catch (e) {
+      setProblem(signInProblem(e, "code"));
+      setCode("");
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setWait(RESEND_AFTER_S);
+    setProblem(null);
+    setCode("");
+    try {
+      await signIn.sendEmailCode(email);
+    } catch (e) {
+      setProblem(signInProblem(e, "email"));
+    }
+  }
+
+  return (
+    <Frame eye={busy ? "thinking" : "idle"} title="Check your email." body={`I sent a ${CODE_LENGTH}-digit code to ${email}.`}>
+      <label className="relative block">
+        <span className="sr-only">Code from the email</span>
+        <span className="grid grid-cols-6 gap-2" aria-hidden>
+          {Array.from({ length: CODE_LENGTH }, (_, i) => (
+            <span
+              key={i}
+              className={`flex h-14 items-center justify-center rounded-[14px] border bg-surface type-title tabular-nums text-text ${!busy && i === code.length ? "border-accent" : "border-border"}`}
+            >
+              {code[i]}
+            </span>
+          ))}
+        </span>
+        {/* One real field over the boxes, so phones can fill the code in from the message. */}
+        <input
+          ref={input}
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          value={code}
+          disabled={busy}
+          onChange={(e) => void change(e.target.value)}
+          className="absolute inset-0 h-full w-full cursor-text bg-transparent text-[16px] text-transparent caret-transparent opacity-0"
+        />
+      </label>
+      <div className="mt-3 min-h-10">
+        <Problem>{problem}</Problem>
+        {busy && <p className="type-small text-text-muted">Checking your code…</p>}
+      </div>
+      <button type="button" disabled={wait > 0 || busy} onClick={() => void resend()} className="h-12 w-full type-body font-semibold text-accent disabled:text-text-muted">
+        {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
+      </button>
+      <button type="button" disabled={busy} onClick={onBack} className="h-12 w-full type-small text-text-muted">
+        Use another way to sign in
+      </button>
+    </Frame>
+  );
+}
+
+function SignIn({ signIn, problem: googleProblem }: { signIn: SignInActions; problem: string | null }) {
+  const [email, setEmail] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"google" | "email" | null>(null);
+  const [problem, setProblem] = useState<string | null>(googleProblem);
+
+  // Pressing Back from Google brings this page back exactly as it was left.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(null);
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+
+  if (sentTo) return <EnterCode email={sentTo} signIn={signIn} onBack={() => setSentTo(null)} />;
+
+  async function google() {
+    setBusy("google");
+    setProblem(null);
+    try {
+      // Stays busy on success, because the browser is already on its way to Google.
+      await signIn.withGoogle();
+    } catch (e) {
+      setProblem(signInProblem(e, "google"));
+      setBusy(null);
+    }
+  }
+
+  async function submitEmail(e: FormEvent) {
+    e.preventDefault();
+    const to = email.trim();
+    if (!to) return;
+    setBusy("email");
+    setProblem(null);
+    try {
+      await signIn.sendEmailCode(to);
+      setSentTo(to);
+    } catch (err) {
+      setProblem(signInProblem(err, "email"));
+    }
+    setBusy(null);
+  }
+
+  return (
+    <Frame eye="idle" title="Let's get to know your wallet." body="Connect the one you use, then ask me anything about it.">
+      <button type="button" disabled={busy !== null} onClick={signIn.withWallet} className={MAIN}>
+        <IconWallet />
+        Connect a wallet
+      </button>
+      <p className="py-4 text-center type-small text-text-muted">No wallet yet? I&apos;ll make you one.</p>
+      <div className="space-y-2.5">
+        <button type="button" disabled={busy !== null} onClick={() => void google()} className={OTHER}>
+          <Image src="/images/google.svg" alt="" width={20} height={20} />
+          {busy === "google" ? "Opening Google…" : "Continue with Google"}
+        </button>
+        <form
+          onSubmit={(e) => void submitEmail(e)}
+          className="flex h-14 items-center gap-3 rounded-full border border-border bg-surface pl-5 pr-1.5 text-text-muted focus-within:border-accent"
+        >
+          <IconMail className="h-5 w-5 shrink-0" />
+          <input
+            type="email"
+            name="email"
+            required
+            autoComplete="email"
+            enterKeyHint="send"
+            aria-label="Email"
+            placeholder="your@email.com"
+            value={email}
+            disabled={busy !== null}
+            onChange={(e) => setEmail(e.target.value)}
+            className="min-w-0 flex-1 bg-transparent type-body text-text outline-none placeholder:text-text-muted focus-visible:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy !== null || !email.trim()}
+            className="h-11 shrink-0 rounded-full px-4 type-body font-semibold text-accent disabled:text-text-muted"
+          >
+            {busy === "email" ? "Sending…" : "Submit"}
+          </button>
+        </form>
+        <Problem>{problem}</Problem>
+      </div>
+      <p className="mt-5 text-center type-caption text-text-muted">{INTRO_PROMISE}</p>
+    </Frame>
+  );
+}
+
 /** Sign-in for ordinary browsers. MiniPay users only land here if MiniPay did not share their wallet. */
 export function AuthScreen({
   environment,
   configured,
   settingUp,
-  onSignIn,
-  onCreateWallet,
-  onSignOut,
-}: {
-  environment: "checking" | "minipay" | "browser";
-  configured: boolean;
-  settingUp: boolean;
-  onSignIn: (method?: SignInMethod) => void;
-  onCreateWallet: () => Promise<void>;
-  onSignOut: () => Promise<void>;
-}) {
-  if (settingUp) return <SettingUp onCreateWallet={onCreateWallet} onSignOut={onSignOut} />;
+  returning,
+  problem,
+  signIn,
+  reconnect,
+  createWallet,
+  logout,
+}: Pick<IrisAuthContextValue, "environment" | "configured" | "settingUp" | "returning" | "problem" | "signIn" | "reconnect" | "createWallet" | "logout">) {
+  if (settingUp) return <SettingUp onCreateWallet={createWallet} onSignOut={logout} />;
+  if (returning) return <Frame eye="thinking" title="Signing you in" body="Back from Google. This only takes a moment." />;
 
   if (environment === "minipay") {
     return (
       <Frame eye="idle" title="I can't see your wallet yet." body="MiniPay didn't share it with me. Try again, or close Iris and open it from MiniPay.">
-        <button type="button" onClick={() => onSignIn()} className={MAIN}>
+        <button type="button" onClick={reconnect} className={MAIN}>
           Try again
         </button>
       </Frame>
     );
   }
 
-  return (
-    <Frame eye="idle" title="Let's get to know your wallet." body="Connect the one you use, then ask me anything about it.">
-      {configured ? (
-        <>
-          <button type="button" onClick={() => onSignIn("wallet")} className={MAIN}>
-            <IconWallet />
-            Connect a wallet
-          </button>
-          <p className="py-4 text-center type-small text-text-muted">No wallet yet? I&apos;ll make you one.</p>
-          <div className="space-y-2.5">
-            <button type="button" onClick={() => onSignIn("google")} className={OTHER}>
-              <Image src="/images/google.svg" alt="" width={20} height={20} />
-              Continue with Google
-            </button>
-            <button type="button" onClick={() => onSignIn("email")} className={OTHER}>
-              <IconMail />
-              Continue with email
-            </button>
-          </div>
-        </>
-      ) : (
+  if (!configured) {
+    return (
+      <Frame eye="idle" title="Let's get to know your wallet." body="Connect the one you use, then ask me anything about it.">
         <p className="rounded-[16px] border border-border p-4 type-small text-text-muted">
           {process.env.NODE_ENV === "development"
             ? "Sign-in needs NEXT_PUBLIC_PRIVY_APP_ID in your .env file."
             : "Sign-in isn't available right now. Please try again later."}
         </p>
-      )}
-      <p className="mt-5 text-center type-caption text-text-muted">{INTRO_PROMISE}</p>
-    </Frame>
-  );
+      </Frame>
+    );
+  }
+
+  return <SignIn key={problem} signIn={signIn} problem={problem} />;
 }

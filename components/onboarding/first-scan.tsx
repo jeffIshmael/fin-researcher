@@ -140,7 +140,7 @@ export function FirstScan({
             <h1 className="type-display text-balance text-text">{quiet ? "I'm ready when you are." : "I know my way around your wallet now."}</h1>
             <p className="type-body mt-2 text-text-muted">
               {quiet
-                ? "I couldn't find any activity here yet. Ask me again once money moves, or paste any other wallet and I'll look into that one."
+                ? "I couldn't find any activity here yet. Once money moves, I'll have answers for you."
                 : "Ask me about any payment, any month, or where it all goes."}
             </p>
             {!quiet && (

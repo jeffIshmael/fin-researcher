@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isRecord, errorMessage } from "@/lib/utils";
+import { usesAgent } from "@/lib/onfra/agent";
 import { withMcp, type McpSession } from "@/lib/onfra/mcp-client";
 import { parseToolResult } from "@/lib/onfra/result-parser";
 import { loadLedger } from "@/lib/wallet-data/ledger";
@@ -40,7 +41,12 @@ export async function POST(req: Request) {
             return data;
           };
           const base = { wallet_address: wallet, chain: "celo" };
-          const feesWork = loadLedger(wallet, Date.now() - 90 * 86_400_000).then((l) => {
+          const feesWork = usesAgent()
+            ? step("fees", "get_network_fees", { ...base, period: "90d" }).then((d) => {
+                const f = isRecord(d) ? d : {};
+                return { usd: Number(f.total_usd) || 0, transactions: Number(f.transactions) || 0 };
+              })
+            : loadLedger(wallet, Date.now() - 90 * 86_400_000).then((l) => {
             const f = summarizeFees(l, { from: 0, to: Date.now() });
             send({ kind: "step", step: "fees" });
             return { usd: f.total_usd, transactions: f.transactions };

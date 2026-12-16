@@ -2,16 +2,22 @@
 // Self-contained on purpose: this folder is meant to move into the new OnFRA agent as its data layer.
 //
 // Money rules match OnFRA's current tools, so both always agree:
+// Plain CELO payments are included: the explorer lists them as transfers of the CELO token.
 // USDT, USDC and USDm are $1; CELO uses today's price; any other token is listed but not added to totals;
 // swaps and transfers to yourself are not money in or out.
 import { isRecord } from "@/lib/utils";
 
-const DOLLARS: Record<string, string> = {
+export const DOLLARS: Record<string, string> = {
   "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e": "USDT",
   "0xceba9300f2b948710d2653dd7b07f33a8b32118c": "USDC",
   "0x765de816845861e75a25fca122bb6898b8b1282a": "USDm",
 };
-const CELO = "0x471ece3750da237f93b8e339c536989b8978a438";
+export const CELO = "0x471ece3750da237f93b8e339c536989b8978a438";
+/**
+ * Celo's own helper for fees paid in a stablecoin. It takes a deposit before each transaction and gives back what was
+ * not used, so it shows up as a payment out and a payment in. It is never a person.
+ */
+const FEE_HELPER = "0x000000000000000000000000000000000ce106a5";
 /** Where network fees go. A transfer to one of these is a fee, not a payment to a person. */
 const FEE_ADDRESSES = new Set([
   "0xcd437749e43a154c07f3553504c68fbfd56b8778",
@@ -19,7 +25,12 @@ const FEE_ADDRESSES = new Set([
   "0x0000000000000000000000000000000000000000",
 ]);
 
-const BASE = (process.env.BLOCKSCOUT_URL ?? "https://celo.blockscout.com").replace(/\/$/, "");
+export const EXPLORER = (process.env.BLOCKSCOUT_URL ?? "https://celo.blockscout.com").replace(/\/$/, "");
+/** Whether a transfer is part of paying a network fee rather than a payment. */
+export function isFeeMove(other: string, usd: number | null, feeUsd: number | null): boolean {
+  return other === FEE_HELPER || (FEE_ADDRESSES.has(other) && feeUsd !== null && usd !== null && usd <= feeUsd * 1.5);
+}
+
 /** 50 rows per page. Stops very busy wallets from running forever; the result is then marked incomplete. */
 const MAX_PAGES = 24;
 const TIME_BUDGET_MS = 25_000;
@@ -55,14 +66,14 @@ export interface Ledger {
   complete: boolean;
 }
 
-const obj = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
-const text = (v: unknown) => (typeof v === "string" ? v : "");
-const lower = (v: unknown) => text(v).toLowerCase();
-const num = (v: unknown) => {
+export const obj = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
+export const text = (v: unknown) => (typeof v === "string" ? v : "");
+export const lower = (v: unknown) => text(v).toLowerCase();
+export const num = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v !== "" ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
 };
-function units(raw: unknown, decimals: number): number {
+export function units(raw: unknown, decimals: number): number {
   try {
     const v = BigInt(text(raw) || "0");
     const base = BigInt(10) ** BigInt(decimals);
@@ -82,7 +93,7 @@ async function fetchPages(path: string, since: number, deadline: number): Promis
   let cursor = "";
   for (let page = 0; page < MAX_PAGES; page++) {
     if (Date.now() > deadline) return { items, complete: false };
-    const res = await fetch(`${BASE}/api/v2/${path}${cursor}`, { signal: AbortSignal.timeout(12_000), cache: "no-store" });
+    const res = await fetch(`${EXPLORER}/api/v2/${path}${cursor}`, { signal: AbortSignal.timeout(12_000), cache: "no-store" });
     // A wallet the explorer has never seen is a real, empty answer. Anything else is a failure, not an empty wallet.
     if (res.status === 404 && page === 0) return { items, complete: true };
     if (!res.ok) {
@@ -144,8 +155,7 @@ function toPayments(rows: Record<string, unknown>[], wallet: string, since: numb
     const rate = address === CELO ? num(token.exchange_rate) : null;
     const usd = dollar ? amount : rate === null ? null : amount * rate;
 
-    const fee = fees.get(hash)?.usd ?? null;
-    if (FEE_ADDRESSES.has(other) && fee !== null && usd !== null && usd <= fee * 1.5) continue;
+    if (isFeeMove(other, usd, fees.get(hash)?.usd ?? null)) continue;
 
     payments.push({
       hash,

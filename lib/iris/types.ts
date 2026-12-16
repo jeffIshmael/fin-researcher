@@ -76,7 +76,9 @@ export type IrisBlock =
   | { type: "fees"; period: string; total: number; transactions: number; average: number; percentOfSent: number | null }
   | {
       type: "payments";
-      items: { direction: "in" | "out"; usd: number | null; amount: number; token: string; address: string; name: string | null; at: string; swap: boolean; hash?: string; feeUsd?: number | null }[];
+      /** Whose payments these are, so "from" and "to" can be shown. */
+      wallet?: string;
+      items: { direction: "in" | "out"; usd: number | null; amount: number; token: string; address: string; name: string | null; at: string; swap: boolean; got?: { token: string; amount: number }; hash?: string; feeUsd?: number | null }[];
     }
   | {
       type: "recurring";
@@ -112,12 +114,12 @@ export interface IrisChatMessage {
 }
 
 export type SectionId =
-  | "snapshot"
+  | "my-iris"
+  | "money-flow"
   | "people"
-  | "activity"
-  | "my-month"
+  | "tokens"
+  | "transactions"
   | "wrapped"
-  | "safety"
   | "statements"
   | "past-chats"
   | "settings"

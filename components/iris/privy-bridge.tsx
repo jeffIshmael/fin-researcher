@@ -1,8 +1,19 @@
 "use client";
 
-import { memo, useEffect, useRef } from "react";
-import { PrivyProvider, useCreateWallet, usePrivy, useWallets, type PrivyClientConfig } from "@privy-io/react-auth";
+import { memo, useEffect, useRef, useState } from "react";
+import {
+  Captcha,
+  PrivyProvider,
+  useCreateWallet,
+  useLoginWithEmail,
+  useLoginWithOAuth,
+  useModalStatus,
+  usePrivy,
+  useWallets,
+  type PrivyClientConfig,
+} from "@privy-io/react-auth";
 import type { PrivyState } from "@/components/iris/privy-provider";
+import { signInProblem } from "@/lib/iris/sign-in";
 
 const CELO_CHAIN = {
   id: 42220,
@@ -15,40 +26,86 @@ const CELO_CHAIN = {
 const CONFIG: PrivyClientConfig = {
   loginMethods: ["wallet", "google", "email"],
   appearance: { theme: "dark", accentColor: "#D6C2F5" },
-  embeddedWallets: { ethereum: { createOnLogin: "users-without-wallets" } },
+  // Iris makes the wallet itself. Privy only does it for people who sign in through Privy's own window.
+  embeddedWallets: { ethereum: { createOnLogin: "off" } },
   defaultChain: CELO_CHAIN,
   supportedChains: [CELO_CHAIN],
 };
+
+/** Coming back from Google normally takes a second or two. */
+const RETURN_TIMEOUT_MS = 20_000;
+
+const cameFromGoogle = () => new URLSearchParams(window.location.search).has("privy_oauth_code");
 
 function Report({ onState }: { onState: (s: PrivyState) => void }) {
   const { ready, authenticated, user, login, logout } = usePrivy();
   const { wallets } = useWallets();
   const { createWallet } = useCreateWallet();
-  // The wallet this account signed in with comes first. Other wallets installed in the browser are only a fallback.
-  const walletAddress = user?.wallet?.address ?? wallets[0]?.address ?? "";
+  const { sendCode, loginWithCode } = useLoginWithEmail();
+  // Must stay mounted: this hook is also what finishes the sign-in when Google sends people back.
+  const { initOAuth, state: google } = useLoginWithOAuth();
+  const { isOpen: windowOpen } = useModalStatus();
 
-  // Privy returns new login and logout functions on every render. Reporting those upwards would
-  // re-render this component and loop forever, so they are kept in a ref and never trigger a report.
-  const actions = useRef({ login, logout, createWallet });
+  const [returned] = useState(cameFromGoogle);
+  const [timedOut, setTimedOut] = useState(false);
+  const googleError = google.status === "error" ? (google.error ?? new Error("Unknown Google error")) : null;
+  const returning = returned && !authenticated && !googleError && !timedOut;
+
   useEffect(() => {
-    actions.current = { login, logout, createWallet };
+    if (!returning) return;
+    const t = setTimeout(() => setTimedOut(true), RETURN_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [returning]);
+
+  const [problem, setProblem] = useState<string | null>(null);
+  const failed = returned && !authenticated ? (googleError ?? (timedOut ? "timeout" : null)) : null;
+  useEffect(() => {
+    // Logs once and turns the error into words; the error object itself is external state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setProblem(failed ? signInProblem(failed, "google") : null);
+  }, [failed]);
+
+  // Only this account's own wallet counts. Other wallets installed in the browser belong to someone else's sign-in.
+  const walletAddress = user?.wallet?.address ?? wallets.find((w) => w.walletClientType === "privy")?.address ?? "";
+
+  // Privy returns new functions on every render. Reporting those upwards would re-render this component
+  // and loop forever, so they are kept in a ref and never trigger a report.
+  const actions = useRef({ login, logout, createWallet, sendCode, loginWithCode, initOAuth });
+  useEffect(() => {
+    actions.current = { login, logout, createWallet, sendCode, loginWithCode, initOAuth };
   });
+
+  // New Google and email accounts have no wallet yet, so make one. Tried once; the screen offers a retry.
+  const madeFor = useRef<string | null>(null);
+  const needsWallet = ready && authenticated && user && !walletAddress ? user.id : null;
+  useEffect(() => {
+    if (!needsWallet || madeFor.current === needsWallet) return;
+    madeFor.current = needsWallet;
+    actions.current.createWallet().catch((e: unknown) => console.error("Iris: could not make a wallet:", e));
+  }, [needsWallet]);
 
   useEffect(() => {
     onState({
       ready,
       authenticated,
       walletAddress,
-      // Through Privy's own window on purpose: it only makes wallets for new accounts that sign in there.
-      login: (method) => actions.current.login(method ? { loginMethods: [method] } : undefined),
+      returning,
+      problem,
+      signIn: {
+        withWallet: () => actions.current.login({ loginMethods: ["wallet"] }),
+        withGoogle: () => actions.current.initOAuth({ provider: "google" }),
+        sendEmailCode: (email) => actions.current.sendCode({ email }),
+        confirmEmailCode: (code) => actions.current.loginWithCode({ code }),
+      },
       createWallet: async () => {
         await actions.current.createWallet();
       },
       logout: () => actions.current.logout(),
     });
-  }, [onState, ready, authenticated, walletAddress]);
+  }, [onState, ready, authenticated, walletAddress, returning, problem]);
 
-  return null;
+  // Invisible, and empty unless bot protection is on in Privy. Privy's own window brings its own, and only one may exist.
+  return ready && !authenticated && !windowOpen ? <Captcha /> : null;
 }
 
 /** Runs Privy beside the app and reports its state, so signing in never remounts a screen. */

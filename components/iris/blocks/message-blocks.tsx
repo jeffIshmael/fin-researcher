@@ -8,6 +8,7 @@ import { PaymentsCard } from "@/components/iris/blocks/payments-card";
 import { StatementCard } from "@/components/iris/blocks/statement-cards";
 
 interface BlockCallbacks {
+  walletAddress: string;
   currency: string;
   hideAmounts: boolean;
   labels: Record<string, string>;
@@ -351,7 +352,7 @@ export function MessageBlockView({ block, cb }: { block: IrisBlock; cb: BlockCal
         </div>
       );
     case "payments":
-      return <PaymentsCard items={block.items} labels={cb.labels} hideAmounts={cb.hideAmounts} />;
+      return <PaymentsCard items={block.items} wallet={block.wallet ?? cb.walletAddress} own={cb.walletAddress} labels={cb.labels} hideAmounts={cb.hideAmounts} />;
     case "recurring":
       return (
         <ul className={`${CARD} divide-y divide-border !py-1`}>

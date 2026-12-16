@@ -48,9 +48,9 @@ export function ChatScreen({
   messages,
   setMessages,
   scan,
-  name,
   balanceUsd,
   walletAddress,
+  inMiniPay,
   currency,
   language,
   hideAmounts,
@@ -70,9 +70,9 @@ export function ChatScreen({
   messages: IrisChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<IrisChatMessage[]>>;
   scan: WalletScan | null;
-  name: string;
   balanceUsd: number;
   walletAddress: string;
+  inMiniPay: boolean;
   currency: string;
   language: string;
   hideAmounts: boolean;
@@ -235,6 +235,7 @@ export function ChatScreen({
   }
 
   const blockCallbacks = {
+    walletAddress,
     currency,
     hideAmounts,
     labels,
@@ -255,6 +256,7 @@ export function ChatScreen({
   return (
     <div className="relative flex h-full flex-col bg-bg">
       <ChatHeader
+        showNetwork={!inMiniPay}
         inConversation={messages.length > 0}
         onOpenMenu={onOpenMenu}
         onNewChat={onNewChat}
@@ -327,7 +329,7 @@ export function ChatScreen({
           )}
         </div>
 
-        {empty && <ChatHome name={name} quiet={scan !== null && scan.txCount === 0} topToken={scan?.topToken} disabled={!online} onAsk={(q) => sendQuestion(q)} onOpenWrapped={onOpenWrapped} />}
+        {empty && <ChatHome quiet={scan !== null && scan.txCount === 0} topToken={scan?.topToken} disabled={!online} onAsk={(q) => sendQuestion(q)} onOpenWrapped={onOpenWrapped} />}
 
         {!isAnswering && !last?.error && last?.role === "assistant" && last.followUps && last.followUps.length > 0 && (
           <div className="flex flex-wrap gap-2 pt-4">

@@ -2,10 +2,10 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { isWrappedWindowOpen } from "@/lib/iris/adapter";
-import { startersFor } from "@/lib/iris/voice";
+import { EXTERNAL_WALLET_QUESTION, startersFor } from "@/lib/iris/voice";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
 
-const QUIET_STARTERS = ["What can you find out about a wallet?", "How do you work?"];
+const QUIET_STARTERS = [EXTERNAL_WALLET_QUESTION, "How do you work?"];
 
 const noSubscribe = () => () => {};
 
@@ -22,14 +22,12 @@ function useGreeting(): string {
 
 /** An empty chat: a hello, the year's Wrapped, and a few questions to start from. */
 export function ChatHome({
-  name,
   quiet,
   topToken,
   disabled,
   onAsk,
   onOpenWrapped,
 }: {
-  name: string;
   /** Nothing was found in this wallet, so questions about it would go nowhere. */
   quiet: boolean;
   topToken?: string;
@@ -45,10 +43,10 @@ export function ChatHome({
     <>
       <div className="mb-auto pb-6 pt-5">
         <p className="type-body text-text-muted">
-          {greeting}, {name}
+          {greeting}
         </p>
         <h1 className="type-title mt-1 text-balance text-text">
-          {quiet ? "Paste any wallet and I'll look into it." : "What would you like to know about your money?"}
+          What would you like to know about your money?
         </h1>
       </div>
 
@@ -71,7 +69,7 @@ export function ChatHome({
               type="button"
               disabled={disabled}
               onClick={() => onAsk(q)}
-              className="min-h-11 rounded-full border border-border px-3.5 type-small text-text disabled:opacity-40"
+              className="min-h-11 rounded-[22px] border border-border px-3.5 py-2 text-left type-small text-text disabled:opacity-40"
             >
               {q}
             </button>

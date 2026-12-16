@@ -172,16 +172,6 @@ export function setCachedScan(scan: WalletScan): void {
   writeRaw(scoped(KEYS.scan), JSON.stringify(scan));
 }
 
-export function getDisplayName(): string {
-  return readRaw(scoped(KEYS.displayName)) ?? "";
-}
-
-export function setDisplayName(name: string): void {
-  const clean = name.trim().slice(0, 24);
-  if (clean) writeRaw(scoped(KEYS.displayName), clean);
-  else removeRaw(scoped(KEYS.displayName));
-}
-
 export function deleteAllIrisData(): void {
   removeRaw(scoped(KEYS.labels));
   removeRaw(scoped(KEYS.pastChats));

@@ -23,7 +23,7 @@ function NameSheetForm({
     <>
       <h2 className="type-headline">Who is this?</h2>
       <p className="type-small mt-1 text-text-muted">
-        I&apos;ve been calling them {aliasFor(address)}. Your name stays on this phone.
+        They show as {aliasFor(address)} for now. The name you give them stays on this phone.
       </p>
 
       <input

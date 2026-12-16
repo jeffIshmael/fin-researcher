@@ -47,7 +47,7 @@ export async function getTools(session: McpSession): Promise<McpTool[]> {
 
 // ---- MCP tool -> OpenAI function tool ----
 
-type OpenAITool = OpenAI.Chat.Completions.ChatCompletionTool;
+type OpenAITool = OpenAI.Responses.FunctionTool;
 
 export function toOpenAITools(tools: McpTool[]): OpenAITool[] {
   return tools
@@ -59,11 +59,11 @@ export function toOpenAITools(tools: McpTool[]): OpenAITool[] {
       if (!parameters.properties) parameters.properties = {};
       return {
         type: "function" as const,
-        function: {
-          name: t.name,
-          description: (t.description ?? "").slice(0, 1024),
-          parameters,
-        },
+        name: t.name,
+        description: (t.description ?? "").slice(0, 1024),
+        parameters,
+        // Strict mode would make every optional filter required.
+        strict: false,
       };
     });
 }

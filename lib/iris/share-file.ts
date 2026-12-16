@@ -1,0 +1,18 @@
+/** Opens the phone's share sheet, or saves the file where there isn't one. */
+export async function shareOrSave(file: File): Promise<"shared" | "saved" | "cancelled"> {
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return "shared";
+    } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return "cancelled";
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return "saved";
+}
