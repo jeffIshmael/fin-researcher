@@ -5,14 +5,15 @@ import { useCallback, useEffect, useState } from "react";
 import { uid } from "@/lib/utils";
 import type { IrisChatMessage, SectionId, TransactionItem } from "@/lib/iris/types";
 import type { WalletScan } from "@/lib/iris/scan";
-import { balanceService, STARTER_BALANCE_USD, welcomeBalanceFor } from "@/lib/iris/balance";
+import { deleteChats } from "@/lib/iris/chats";
+import { fetchBalance, finishPending, type AiBalance } from "@/lib/iris/balance";
+import type { WalletProvider } from "@/lib/iris/pay";
 import { fetchScan } from "@/lib/iris/fetch-scan";
 import {
   deleteAllIrisData,
   getCachedScan,
   getHideAmounts,
   getOnboarded,
-  getPastChats,
   getSavedLabels,
   getTheme,
   saveChatThread,
@@ -105,6 +106,7 @@ export function AppShell() {
         key={auth.walletAddress.toLowerCase()}
         walletAddress={auth.walletAddress}
         inMiniPay={auth.environment === "minipay"}
+        getProvider={auth.getProvider}
         onSignOut={auth.environment === "browser" ? () => void auth.logout() : undefined}
         hideAmounts={hideAmounts}
         onToggleHideAmounts={toggleHideAmounts}
@@ -126,6 +128,7 @@ export function AppShell() {
 function SignedIn({
   walletAddress,
   inMiniPay,
+  getProvider,
   onSignOut,
   hideAmounts,
   onToggleHideAmounts,
@@ -134,6 +137,7 @@ function SignedIn({
 }: {
   walletAddress: string;
   inMiniPay: boolean;
+  getProvider: () => Promise<WalletProvider | null>;
   onSignOut?: () => void;
   hideAmounts: boolean;
   onToggleHideAmounts: () => void;
@@ -148,7 +152,9 @@ function SignedIn({
   const [scan, setScan] = useState<WalletScan | null>(saved.scan);
   const [introDone, setIntroDone] = useState(saved.scan !== null);
   const [labels, setLabels] = useState(saved.labels);
-  const [balanceUsd, setBalanceUsd] = useState(STARTER_BALANCE_USD);
+  /** Null until the server has said. Questions are allowed meanwhile; the server decides. */
+  const [balance, setBalance] = useState<AiBalance | null>(null);
+  const setBalanceUsd = useCallback((usd: number) => setBalance((b) => (b ? { ...b, usd } : b)), []);
 
   const [chatId, setChatId] = useState(uid);
   const [messages, setMessages] = useState<IrisChatMessage[]>([]);
@@ -168,15 +174,22 @@ function SignedIn({
     (next: WalletScan) => {
       setCachedScan(next);
       setScan(next);
-      // Given once per wallet; later scans leave the balance alone.
-      void balanceService.grantWelcome(walletAddress, welcomeBalanceFor(next)).then(setBalanceUsd);
     },
-    [walletAddress],
+    [],
   );
 
-  useEffect(() => {
-    void balanceService.getBalance(walletAddress).then(setBalanceUsd);
+  const refreshBalance = useCallback(async () => {
+    const next = await fetchBalance(walletAddress);
+    if (next) setBalance(next);
   }, [walletAddress]);
+  useEffect(() => {
+    // Both only set state once the server has answered.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refreshBalance().then(async () => {
+      const usd = await finishPending(walletAddress);
+      if (usd !== null) setBalanceUsd(usd);
+    });
+  }, [walletAddress, refreshBalance, setBalanceUsd]);
 
   useEffect(() => {
     if (!saved.scan || Date.now() - saved.scan.scannedAt < RESCAN_AFTER_MS) return;
@@ -257,14 +270,19 @@ function SignedIn({
         messages={messages}
         setMessages={setMessages}
         scan={scan}
-        balanceUsd={balanceUsd}
+        chatId={chatId}
+        outOfBalance={balance !== null && balance.topUp !== null && balance.usd <= 0 && !balance.locked}
+        onBalance={setBalanceUsd}
         walletAddress={walletAddress}
         inMiniPay={inMiniPay}
         currency="USD"
         language="en"
         hideAmounts={hideAmounts}
         labels={labels}
-        onOpenMenu={() => setMenuOpen(true)}
+        onOpenMenu={() => {
+          setMenuOpen(true);
+          void refreshBalance();
+        }}
         onNewChat={startNewChat}
         onPastChats={() => setActiveSection("past-chats")}
         onExplainTx={setExplainTx}
@@ -287,7 +305,8 @@ function SignedIn({
           {activeSection === "statements" && <StatementsSection walletAddress={walletAddress} onToast={setToast} onBack={page.onBack} />}
           {activeSection === "past-chats" && (
             <PastChatsSection
-              chats={getPastChats()}
+              walletAddress={walletAddress}
+              labels={labels}
               onSelectChat={(chat) => {
                 setChatId(chat.id);
                 setMessages(chat.messages);
@@ -303,11 +322,14 @@ function SignedIn({
               onToggleTheme={onToggleTheme}
               onToggleHideAmounts={onToggleHideAmounts}
               onDeleteData={() => {
-                deleteAllIrisData();
-                setLabels({});
-                startNewChat();
-                setActiveSection(null);
-                setToast("Deleted");
+                void deleteChats(walletAddress).then((done) => {
+                  if (!done) return setToast("Couldn't delete just now. Try again.");
+                  deleteAllIrisData();
+                  setLabels({});
+                  startNewChat();
+                  setActiveSection(null);
+                  setToast("Deleted");
+                });
               }}
               onSignOut={onSignOut}
               onBack={() => setActiveSection(null)}
@@ -319,7 +341,7 @@ function SignedIn({
 
       <MenuDrawer
         open={menuOpen}
-        balanceUsd={balanceUsd}
+        balanceUsd={balance?.topUp ? balance.usd : null}
         hideAmounts={hideAmounts}
         walletAddress={walletAddress}
         onCopyAddress={inMiniPay ? undefined : () => void copyAddress()}
@@ -344,11 +366,16 @@ function SignedIn({
         <AddFundsSheet
           open
           walletAddress={walletAddress}
-          currentBalanceUsd={balanceUsd}
+          inMiniPay={inMiniPay}
+          getProvider={getProvider}
+          balance={balance}
           currency="USD"
           hideAmounts={hideAmounts}
           onClose={() => setAddFundsOpen(false)}
-          onSuccess={setBalanceUsd}
+          onSuccess={(usd) => {
+            setBalanceUsd(usd);
+            void refreshBalance();
+          }}
         />
       )}
 

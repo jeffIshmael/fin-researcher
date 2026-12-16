@@ -5,6 +5,7 @@ import { missingConfig } from "@/lib/env";
 import { errorMessage, isRecord } from "@/lib/utils";
 import { runAgent } from "@/lib/ai/agent";
 import { askAgent, usesAgent } from "@/lib/onfra/agent";
+import { visitor } from "@/lib/iris/prove";
 import { McpError } from "@/lib/onfra/mcp-client";
 import type { ApiMessage, ChatErrorResponse, ChatRequestBody, ChatStreamEvent } from "@/lib/types";
 
@@ -39,7 +40,9 @@ function parseBody(raw: unknown): ChatRequestBody | string {
 
   const timeZone = typeof raw.timeZone === "string" && raw.timeZone.length <= 60 ? raw.timeZone : undefined;
 
-  return { messages: bounded, walletAddress, timeZone };
+  const chatId = typeof raw.chatId === "string" && /^[\w-]{1,60}$/.test(raw.chatId) ? raw.chatId : undefined;
+
+  return { messages: bounded, walletAddress, timeZone, chatId };
 }
 
 function toErrorEvent(e: unknown): ChatStreamEvent {
@@ -61,16 +64,19 @@ function toErrorEvent(e: unknown): ChatStreamEvent {
 const NDJSON = { "content-type": "application/x-ndjson", "cache-control": "no-store" };
 
 /** Passes the question to the OnFRA agent and its answer back, word by word. What it cost stays on the server. */
-async function throughAgent(body: ChatRequestBody, signal: AbortSignal): Promise<Response> {
+async function throughAgent(req: Request, body: ChatRequestBody): Promise<Response> {
   let res: Response;
   try {
-    res = await askAgent("chat", { ...body, name: "Iris" }, signal);
+    res = await askAgent("chat", { ...body, name: "Iris", ...(body.walletAddress && (await visitor(req, body.walletAddress))) }, req.signal);
   } catch (e) {
     console.error("[chat] the agent could not be reached:", errorMessage(e));
     return fail(502, "agent_unavailable", "I couldn't reach my tools just now. Try again in a moment.");
   }
   if (!res.ok || !res.body) {
     console.error(`[chat] the agent answered ${res.status}${res.status === 401 ? ": ONFRA_AGENT_KEY does not match its IRIS_API_KEY" : ""}`);
+    // These are written for the person: no balance left, or too many questions.
+    const said = (await res.json().catch(() => null)) as ChatErrorResponse | null;
+    if ([402, 403, 429, 503].includes(res.status) && said?.error?.message) return fail(res.status, said.error.code, said.error.message);
     const busy = res.status === 429 || res.status === 503;
     return fail(res.status === 429 ? 429 : 502, busy ? "busy" : "agent_error", busy ? "I'm getting a lot of questions right now. Try again in a minute." : "I couldn't finish that answer. Try again in a moment.");
   }
@@ -79,7 +85,7 @@ async function throughAgent(body: ChatRequestBody, signal: AbortSignal): Promise
   const line = (text: string) => {
     if (!text.trim()) return "";
     const event = JSON.parse(text) as ChatStreamEvent;
-    return `${event.kind === "done" ? JSON.stringify({ kind: "done" }) : text}\n`;
+    return `${event.kind === "done" ? JSON.stringify({ kind: "done", balanceUsd: event.balanceUsd }) : text}\n`;
   };
   const lines = new TransformStream<string, Uint8Array>({
     transform(chunk, out) {
@@ -114,7 +120,7 @@ export async function POST(req: Request) {
   const body = parseBody(raw);
   if (typeof body === "string") return fail(400, "bad_request", body);
 
-  if (usesAgent()) return throughAgent(body, req.signal);
+  if (usesAgent()) return throughAgent(req, body);
 
   const abort = new AbortController();
   req.signal.addEventListener("abort", () => abort.abort());

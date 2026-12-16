@@ -13,6 +13,7 @@ import {
   type PrivyClientConfig,
 } from "@privy-io/react-auth";
 import type { PrivyState } from "@/components/iris/privy-provider";
+import { setTokenSource } from "@/lib/iris/session";
 import { signInProblem } from "@/lib/iris/sign-in";
 
 const CELO_CHAIN = {
@@ -38,7 +39,7 @@ const RETURN_TIMEOUT_MS = 20_000;
 const cameFromGoogle = () => new URLSearchParams(window.location.search).has("privy_oauth_code");
 
 function Report({ onState }: { onState: (s: PrivyState) => void }) {
-  const { ready, authenticated, user, login, logout } = usePrivy();
+  const { ready, authenticated, user, login, logout, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
   const { createWallet } = useCreateWallet();
   const { sendCode, loginWithCode } = useLoginWithEmail();
@@ -70,10 +71,15 @@ function Report({ onState }: { onState: (s: PrivyState) => void }) {
 
   // Privy returns new functions on every render. Reporting those upwards would re-render this component
   // and loop forever, so they are kept in a ref and never trigger a report.
-  const actions = useRef({ login, logout, createWallet, sendCode, loginWithCode, initOAuth });
+  const actions = useRef({ login, logout, createWallet, sendCode, loginWithCode, initOAuth, getAccessToken, wallets });
   useEffect(() => {
-    actions.current = { login, logout, createWallet, sendCode, loginWithCode, initOAuth };
+    actions.current = { login, logout, createWallet, sendCode, loginWithCode, initOAuth, getAccessToken, wallets };
   });
+
+  useEffect(() => {
+    setTokenSource(() => (authenticated ? actions.current.getAccessToken() : Promise.resolve(null)));
+    return () => setTokenSource(async () => null);
+  }, [authenticated]);
 
   // New Google and email accounts have no wallet yet, so make one. Tried once; the screen offers a retry.
   const madeFor = useRef<string | null>(null);
@@ -96,6 +102,13 @@ function Report({ onState }: { onState: (s: PrivyState) => void }) {
         withGoogle: () => actions.current.initOAuth({ provider: "google" }),
         sendEmailCode: (email) => actions.current.sendCode({ email }),
         confirmEmailCode: (code) => actions.current.loginWithCode({ code }),
+      },
+      getProvider: async () => {
+        const wallet = actions.current.wallets.find((w) => w.address.toLowerCase() === walletAddress.toLowerCase());
+        if (!wallet) return null;
+        // Wallets such as MetaMask may be on another network.
+        if (wallet.chainId !== `eip155:${CELO_CHAIN.id}`) await wallet.switchChain(CELO_CHAIN.id);
+        return wallet.getEthereumProvider();
       },
       createWallet: async () => {
         await actions.current.createWallet();

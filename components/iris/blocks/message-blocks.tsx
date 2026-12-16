@@ -423,6 +423,16 @@ export function MessageBlockView({ block, cb }: { block: IrisBlock; cb: BlockCal
       );
     case "statement":
       return <StatementCard walletAddress={block.walletAddress} period={block.period} format={block.format} onToast={cb.onToast} />;
+    case "confirm_wallet":
+      return (
+        <div className={CARD}>
+          <p className="type-headline text-text">Is this your wallet?</p>
+          <p className="type-small mt-1 text-text-muted">There&apos;s money on it, added on another phone or browser. Add a few cents from here to unlock it. They go into your balance.</p>
+          <button type="button" onClick={cb.onAddFunds} className="mt-3 h-11 rounded-[16px] bg-accent px-4 type-small font-semibold text-on-accent">
+            Unlock my balance
+          </button>
+        </div>
+      );
     case "low_balance":
       return (
         <div className={CARD}>

@@ -34,6 +34,8 @@ export interface ChatRequestBody {
   walletAddress?: string;
   /** Where they are, so "today" means their today. */
   timeZone?: string;
+  /** The conversation this question belongs to. */
+  chatId?: string;
 }
 
 /** What /api/chat streams, one JSON object per line. The new OnFRA backend can speak the same protocol. */
@@ -44,7 +46,7 @@ export type ChatStreamEvent =
   | { kind: "card"; card: ResultCardData }
   /** Offer a statement file. The app makes it when the person taps. */
   | { kind: "statement"; walletAddress: string; period: string; format: "pdf" | "csv" }
-  | { kind: "done" }
+  | { kind: "done"; balanceUsd?: number }
   | { kind: "error"; code: string; message: string };
 
 export interface ChatSuccessResponse {

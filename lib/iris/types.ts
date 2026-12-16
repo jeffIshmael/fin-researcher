@@ -84,7 +84,9 @@ export type IrisBlock =
       type: "recurring";
       items: { direction: "in" | "out"; address: string; name: string | null; usd: number; sameAmount: boolean; rhythm: string; next: string | null }[];
     }
-  | { type: "low_balance" };
+  | { type: "low_balance" }
+  /** There is money on this wallet, added from another device. */
+  | { type: "confirm_wallet" };
 
 export type IrisEvent =
   | { kind: "status"; text: string }
@@ -92,11 +94,12 @@ export type IrisEvent =
   /** Drop the text so far: Iris was thinking out loud before looking something up. */
   | { kind: "reset" }
   | { kind: "block"; block: IrisBlock }
-  | { kind: "done" }
-  | { kind: "error"; message: string };
+  | { kind: "done"; balanceUsd?: number }
+  | { kind: "error"; message: string; code?: string };
 
 export interface IrisContext {
   walletAddress: string;
+  chatId: string;
   labels: Record<string, string>;
   currency: string;
   language: string;

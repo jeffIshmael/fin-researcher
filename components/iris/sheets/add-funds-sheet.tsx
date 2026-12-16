@@ -1,21 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { balanceService } from "@/lib/iris/balance";
+import { confirmTopUp, type AiBalance } from "@/lib/iris/balance";
 import { fetchCeloTokenBalance, type TopUpCurrency } from "@/lib/iris/celo-tokens";
 import { formatMoney } from "@/lib/iris/adapter";
-import { MINIPAY_ADD_CASH_URL, isMiniPay } from "@/lib/iris/minipay";
+import { pay, PaymentProblem, type PaymentOrder, type WalletProvider } from "@/lib/iris/pay";
+import { MINIPAY_ADD_CASH_URL } from "@/lib/iris/minipay";
 import { IconClose } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
 
 // The only three MiniPay allows. USDT is required, so it comes first.
 const CURRENCIES: TopUpCurrency[] = ["USDT", "USDC", "USDm"];
+/** MiniPay takes the network fee from the same token. */
+const MINIPAY_FEE_USD = 0.01;
 const PRESETS = ["1", "2", "5"];
 
 export function AddFundsSheet({
   open,
   walletAddress,
-  currentBalanceUsd,
+  inMiniPay,
+  getProvider,
+  balance,
   currency,
   hideAmounts,
   onClose,
@@ -23,7 +28,9 @@ export function AddFundsSheet({
 }: {
   open: boolean;
   walletAddress: string;
-  currentBalanceUsd: number;
+  inMiniPay: boolean;
+  getProvider: () => Promise<WalletProvider | null>;
+  balance: AiBalance | null;
   currency: string;
   hideAmounts: boolean;
   onClose: () => void;
@@ -35,7 +42,7 @@ export function AddFundsSheet({
     key: string;
     balance: number | null;
   } | null>(null);
-  const [status, setStatus] = useState<"idle" | "confirming" | "success" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "approving" | "confirming" | "success" | "waiting" | "error">("idle");
   const [newBalance, setNewBalance] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -58,37 +65,48 @@ export function AddFundsSheet({
   const checkingBalance = Boolean(walletAddress) && balanceResult?.key !== balanceKey;
   const walletBalance = balanceResult?.key === balanceKey ? balanceResult.balance : null;
 
-  const parsedAmount = Number(amountInput);
+  const topUp = balance?.topUp ?? null;
+  const smallest = topUp?.smallestUsd ?? 0;
+  // Payments are in whole cents.
+  const parsedAmount = Math.round(Number(amountInput) * 100) / 100;
   const hasValidAmount = amountInput.trim().length > 0 && Number.isFinite(parsedAmount) && parsedAmount > 0;
   const insufficientBalance =
-    hasValidAmount && walletBalance !== null && parsedAmount > walletBalance;
+    hasValidAmount && walletBalance !== null && parsedAmount + (inMiniPay ? MINIPAY_FEE_USD : 0) > walletBalance;
+  const busy = status === "approving" || status === "confirming";
   const canBuy =
-    Boolean(walletAddress) &&
+    topUp !== null &&
     hasValidAmount &&
+    parsedAmount >= smallest &&
     !checkingBalance &&
     walletBalance !== null &&
     !insufficientBalance &&
-    status !== "confirming";
+    !busy;
 
   async function handleBuy() {
-    if (!canBuy) return;
-    setStatus("confirming");
+    if (!canBuy || !topUp) return;
+    setStatus("approving");
     setErrorMsg("");
+    let order: PaymentOrder;
     try {
-      // TODO(backend): Execute on-chain ERC-20 transfer via Privy wallet before crediting AI balance.
-      const res = await balanceService.startTopUp(walletAddress, parsedAmount);
-      if (res.status === "succeeded") {
-        setNewBalance(res.newBalanceUsd);
-        setStatus("success");
-        onSuccess(res.newBalanceUsd);
-      } else {
-        setStatus("error");
-        setErrorMsg(res.error ?? "Transaction did not complete. Please try again.");
-      }
-    } catch {
+      const provider = await getProvider();
+      if (!provider) throw new PaymentProblem("I couldn't reach your wallet. Close this, sign in again, and retry.");
+      order = await pay({ provider, from: walletAddress, to: topUp.to, currency: selectedCurrency, usd: parsedAmount, inMiniPay, canSign: topUp.signed, mark: topUp.mark });
+    } catch (e) {
       setStatus("error");
-      setErrorMsg("Could not confirm the transaction. Please try again.");
+      setErrorMsg(e instanceof PaymentProblem ? e.message : "Your wallet couldn't send that payment. Nothing was taken. Please try again.");
+      return;
     }
+    // From here the money may have moved, so nothing may read as a failure unless the server is sure.
+    setStatus("confirming");
+    const result = await confirmTopUp(walletAddress, order);
+    if (result.status === "added") {
+      setNewBalance(result.balanceUsd);
+      setStatus("success");
+      onSuccess(result.balanceUsd);
+    } else if (result.status === "refused") {
+      setStatus("error");
+      setErrorMsg(result.reason);
+    } else setStatus("waiting");
   }
 
   function handleClose() {
@@ -114,17 +132,18 @@ export function AddFundsSheet({
           <button
             type="button"
             onClick={handleClose}
+            disabled={busy}
             aria-label="Close"
-            className="flex h-11 w-11 items-center justify-center rounded-full text-text-muted hover:text-text"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-text-muted hover:text-text disabled:opacity-40"
           >
             <IconClose />
           </button>
         </div>
 
-        {status === "confirming" && (
+        {busy && (
           <div className="flex flex-col items-center py-8">
             <IrisGlyph size={40} state="thinking" ariaLabel="Iris is confirming" />
-            <p className="type-small mt-4 text-text-muted">Confirming transaction in your wallet…</p>
+            <p className="type-small mt-4 text-text-muted">{status === "approving" ? "Approve the payment in your wallet." : "Waiting for Celo to confirm. Usually a few seconds."}</p>
           </div>
         )}
 
@@ -148,13 +167,39 @@ export function AddFundsSheet({
           </div>
         )}
 
+        {status === "waiting" && (
+          <div className="py-6">
+            <p className="type-title text-text">Your payment is on its way.</p>
+            <p className="type-small mt-1 text-text-muted">It&apos;s taking longer than usual. It will be added by itself, so please don&apos;t pay again.</p>
+            <button type="button" onClick={handleClose} className="mt-6 h-14 w-full rounded-full bg-accent type-body font-semibold text-on-accent">
+              Okay
+            </button>
+          </div>
+        )}
+
         {(status === "idle" || status === "error") && (
           <div className="mt-4 space-y-4">
-            <p className="type-body text-text-muted">
-              You have{" "}
-              <span className="font-semibold tabular-nums text-text">{formatMoney(currentBalanceUsd, currency, hideAmounts)}</span> left
-              for asking.
-            </p>
+            {topUp ? (
+              <p className="type-body text-text-muted">
+                You have{" "}
+                <span className="font-semibold tabular-nums text-text">{formatMoney(balance?.usd ?? 0, currency, hideAmounts)}</span> left
+                for asking.
+              </p>
+            ) : (
+              <p className="type-body text-text-muted">
+                {balance ? "Adding funds isn't open yet. Questions are free for now." : "I can't reach your AI balance right now. Try again in a moment."}
+              </p>
+            )}
+
+            {balance?.locked && (
+              <div className="rounded-[16px] border border-border bg-bg p-3.5">
+                <p className="type-small text-text">There&apos;s more money on this wallet, added on another phone or browser.</p>
+                <p className="type-small mt-1 text-text-muted">Add {formatMoney(smallest)} or more from here to show the wallet is yours. It all goes into your balance.</p>
+                <button type="button" onClick={() => setAmountInput(String(smallest))} className="mt-2 h-11 type-small font-semibold text-accent">
+                  Add just {formatMoney(smallest)}
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Amount">
               {PRESETS.map((p) => (
@@ -211,10 +256,16 @@ export function AddFundsSheet({
                 </span>
               </div>
 
+              {hasValidAmount && parsedAmount < smallest && (
+                <p className="type-small mt-2 text-danger">The smallest amount is {formatMoney(smallest)}.</p>
+              )}
+
               {insufficientBalance && (
                 <p className="type-small mt-2 text-danger">
-                  That&apos;s more {selectedCurrency} than you have.{" "}
-                  {isMiniPay() && (
+                  {inMiniPay && walletBalance !== null && parsedAmount <= walletBalance
+                    ? "Leave about 1¢ for the network fee."
+                    : `That's more ${selectedCurrency} than you have.`}{" "}
+                  {inMiniPay && (
                     <a href={MINIPAY_ADD_CASH_URL} className="font-semibold text-accent">
                       Deposit in MiniPay
                     </a>

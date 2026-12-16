@@ -8,7 +8,7 @@ export const usesAgent = () => url() !== "" && key() !== "";
 
 export const agentMcp = () => ({ url: `${url()}/mcp`, headers: { authorization: `Bearer ${key()}` } });
 
-export function askAgent(path: "chat" | "activity" | "wrapped" | "statement", body: unknown, signal?: AbortSignal): Promise<Response> {
+export function askAgent(path: "chat" | "activity" | "wrapped" | "statement" | "balance" | "topups" | "chats/list" | "chats/delete", body: unknown, signal?: AbortSignal): Promise<Response> {
   return fetch(`${url()}/v1/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key()}` },

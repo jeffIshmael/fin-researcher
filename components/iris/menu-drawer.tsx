@@ -78,7 +78,8 @@ export function MenuDrawer({
   onAddFunds,
 }: {
   open: boolean;
-  balanceUsd: number;
+  /** Null while it is unknown, or while questions are free. */
+  balanceUsd: number | null;
   hideAmounts: boolean;
   walletAddress: string;
   /** Browsers only. Without it the wallet is not shown at all. */
@@ -130,7 +131,7 @@ export function MenuDrawer({
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="type-small text-text-muted">AI balance</p>
-              <p className="type-title tabular-nums text-text">{formatMoney(balanceUsd, "USD", hideAmounts)}</p>
+              <p className="type-title tabular-nums text-text">{balanceUsd === null ? "–" : formatMoney(balanceUsd, "USD", hideAmounts)}</p>
             </div>
             <button
               type="button"

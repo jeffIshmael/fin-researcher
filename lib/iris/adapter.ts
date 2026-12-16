@@ -2,6 +2,7 @@ import type { ChatErrorResponse, ChatStreamEvent, ResultCardData } from "@/lib/t
 import type { IrisBlock, IrisChatMessage, IrisContext, IrisEvent } from "@/lib/iris/types";
 import { aliasFor } from "@/lib/iris/alias";
 import { readNdjson } from "@/lib/iris/ndjson";
+import { signedHeaders } from "@/lib/iris/session";
 import { isRecord } from "@/lib/utils";
 
 export function isWrappedWindowOpen(now = new Date()): boolean {
@@ -244,13 +245,13 @@ async function* streamChat(body: unknown, labels: Record<string, string>, signal
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: await signedHeaders(),
       body: JSON.stringify(body),
       signal,
     });
     if (!res.ok) {
       const json = (await res.json().catch(() => null)) as ChatErrorResponse | null;
-      yield { kind: "error", message: json?.error?.message ?? OFFLINE_MESSAGE };
+      yield { kind: "error", message: json?.error?.message ?? OFFLINE_MESSAGE, code: json?.error?.code };
       return;
     }
     let finished = false;
@@ -286,5 +287,5 @@ export function askIris(history: IrisChatMessage[], context: IrisContext, signal
     .filter((m) => !m.error && !m.isGreeting && m.text.trim().length > 0)
     .slice(-20)
     .map((m) => ({ role: m.role, content: m.text }));
-  return streamChat({ messages, walletAddress: context.walletAddress || undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, context.labels, signal);
+  return streamChat({ messages, walletAddress: context.walletAddress || undefined, chatId: context.chatId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, context.labels, signal);
 }

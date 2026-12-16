@@ -30,10 +30,11 @@ export function HowIrisKnowsSection({ onBack }: { onBack: () => void }) {
         </div>
 
         <div className="rounded-[20px] border border-border bg-surface p-4">
-          <h2 className="type-headline text-text">What stays on this phone</h2>
+          <h2 className="type-headline text-text">What is kept</h2>
           <p className="type-body mt-2 text-text-muted">
-            The names you give people and your past chats are stored here. You can delete them in Settings. Your questions
-            are sent to an AI service so I can answer them.
+            The names you give people stay on this phone. Your questions and my answers are saved with your wallet, so you can
+            find them again. If you signed in with an email, that is saved too. Your questions are sent to an AI service so I
+            can answer them. You can delete your names and chats in Settings.
           </p>
         </div>
       </div>

@@ -2,7 +2,9 @@
 
 import dynamic from "next/dynamic";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { detectMiniPay, getMiniPayAddress } from "@/lib/iris/minipay";
+import { detectMiniPay, getInjectedWallet, getMiniPayAddress } from "@/lib/iris/minipay";
+import type { WalletProvider } from "@/lib/iris/pay";
+import { setApp } from "@/lib/iris/session";
 import type { SignInActions } from "@/lib/iris/sign-in";
 
 export interface IrisAuthContextValue {
@@ -19,6 +21,8 @@ export interface IrisAuthContextValue {
   /** Why the trip to Google did not work, in words. */
   problem: string | null;
   signIn: SignInActions;
+  /** The person's wallet, to approve a payment in. */
+  getProvider: () => Promise<WalletProvider | null>;
   /** Asks MiniPay for the wallet again. */
   reconnect: () => void;
   /** Makes the wallet by hand, for when Privy signed someone in but did not finish making it. */
@@ -33,6 +37,7 @@ export interface PrivyState {
   returning: boolean;
   problem: string | null;
   signIn: SignInActions;
+  getProvider: () => Promise<WalletProvider | null>;
   createWallet: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -54,6 +59,7 @@ const IrisAuthContext = createContext<IrisAuthContextValue>({
   returning: false,
   problem: null,
   signIn: NOT_READY,
+  getProvider: async () => null,
   reconnect: () => {},
   createWallet: async () => {},
   logout: async () => {},
@@ -82,6 +88,7 @@ export function IrisAuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     void detectMiniPay().then((found) => {
       if (cancelled) return;
+      setApp(found ? "minipay" : "browser");
       setEnvironment(found ? "minipay" : "browser");
       if (!found && !PRIVY_APP_ID) {
         console.error(
@@ -107,6 +114,7 @@ export function IrisAuthProvider({ children }: { children: ReactNode }) {
         returning: false,
         problem: null,
         signIn: NOT_READY,
+        getProvider: async () => getInjectedWallet(),
         reconnect: () => void connectMiniPay(),
         createWallet: async () => {},
         logout: async () => {},
@@ -124,6 +132,7 @@ export function IrisAuthProvider({ children }: { children: ReactNode }) {
       returning: privy?.returning ?? false,
       problem: privy?.problem ?? null,
       signIn: privy?.signIn ?? NOT_READY,
+      getProvider: privy?.getProvider ?? (async () => null),
       reconnect: () => {},
       createWallet: privy?.createWallet ?? (async () => {}),
       logout: privy?.logout ?? (async () => {}),

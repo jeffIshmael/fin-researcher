@@ -48,7 +48,9 @@ export function ChatScreen({
   messages,
   setMessages,
   scan,
-  balanceUsd,
+  chatId,
+  outOfBalance,
+  onBalance,
   walletAddress,
   inMiniPay,
   currency,
@@ -70,7 +72,10 @@ export function ChatScreen({
   messages: IrisChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<IrisChatMessage[]>>;
   scan: WalletScan | null;
-  balanceUsd: number;
+  chatId: string;
+  outOfBalance: boolean;
+  /** What is left after an answer. */
+  onBalance: (usd: number) => void;
   walletAddress: string;
   inMiniPay: boolean;
   currency: string;
@@ -167,7 +172,13 @@ export function ChatScreen({
         else if (ev.kind === "block") {
           blocks.push(ev.block);
           // Cards wait for the words, so the answer is always read first.
-        } else if (ev.kind === "error") error = ev.message;
+        } else if (ev.kind === "error") {
+          if (ev.code === "no_balance") {
+            blocks.push({ type: "low_balance" });
+            onBalance(0);
+          } else if (ev.code === "confirm_wallet") blocks.push({ type: "confirm_wallet" });
+          else error = ev.message;
+        } else if (ev.kind === "done" && ev.balanceUsd !== undefined) onBalance(ev.balanceUsd);
       }
       clearTimeout(timeout);
       abortRef.current = null;
@@ -194,17 +205,17 @@ export function ChatScreen({
       setStreamingText("");
       setStatus("");
     },
-    [setMessages],
+    [setMessages, onBalance],
   );
 
-  const context: IrisContext = { walletAddress, labels, currency, language };
+  const context: IrisContext = { walletAddress, chatId, labels, currency, language };
 
   function sendQuestion(rawText: string, retryHistory?: IrisChatMessage[]) {
     const text = rawText.trim();
     if (!text || isAnswering) return;
 
     const history = retryHistory ?? [...messages, { id: uid(), role: "user" as const, text, timestamp: Date.now() }];
-    if (balanceUsd <= 0) {
+    if (outOfBalance) {
       setMessages([...history, { id: uid(), role: "assistant", text: "", blocks: [{ type: "low_balance" }], timestamp: Date.now() }]);
       return;
     }
@@ -365,8 +376,8 @@ export function ChatScreen({
         onStop={() => abortRef.current?.abort()}
         onTyping={setTyping}
         isAnswering={isAnswering}
-        disabled={!online || balanceUsd <= 0}
-        placeholder={balanceUsd <= 0 ? "Add funds to ask more" : "Ask Iris about your money"}
+        disabled={!online || outOfBalance}
+        placeholder={outOfBalance ? "Add funds to ask more" : "Ask Iris about your money"}
       />
     </div>
   );
