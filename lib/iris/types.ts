@@ -76,7 +76,7 @@ export type IrisBlock =
   | { type: "fees"; period: string; total: number; transactions: number; average: number; percentOfSent: number | null }
   | {
       type: "payments";
-      items: { direction: "in" | "out"; usd: number | null; amount: number; token: string; address: string; name: string | null; at: string; swap: boolean }[];
+      items: { direction: "in" | "out"; usd: number | null; amount: number; token: string; address: string; name: string | null; at: string; swap: boolean; hash?: string; feeUsd?: number | null }[];
     }
   | {
       type: "recurring";

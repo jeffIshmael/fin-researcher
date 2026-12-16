@@ -1,7 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState, type ReactNode } from "react";
 import type { SignInMethod } from "@/components/iris/privy-provider";
+import { INTRO_PROMISE } from "@/lib/iris/voice";
 import { IconMail, IconWallet } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
 
@@ -92,7 +94,7 @@ export function AuthScreen({
   }
 
   return (
-    <Frame eye="idle" title="Let's look at your money." body="Connect the wallet you already use, and I'll start with what's in it.">
+    <Frame eye="idle" title="Let's get to know your wallet." body="Connect the one you use, then ask me anything about it.">
       {configured ? (
         <>
           <button type="button" onClick={() => onSignIn("wallet")} className={MAIN}>
@@ -102,9 +104,7 @@ export function AuthScreen({
           <p className="py-4 text-center type-small text-text-muted">No wallet yet? I&apos;ll make you one.</p>
           <div className="space-y-2.5">
             <button type="button" onClick={() => onSignIn("google")} className={OTHER}>
-              <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-text text-[14px] font-bold text-bg">
-                G
-              </span>
+              <Image src="/images/google.svg" alt="" width={20} height={20} />
               Continue with Google
             </button>
             <button type="button" onClick={() => onSignIn("email")} className={OTHER}>
@@ -120,7 +120,7 @@ export function AuthScreen({
             : "Sign-in isn't available right now. Please try again later."}
         </p>
       )}
-      <p className="mt-5 text-center type-caption text-text-muted">I only read public activity. I can never move your money.</p>
+      <p className="mt-5 text-center type-caption text-text-muted">{INTRO_PROMISE}</p>
     </Frame>
   );
 }

@@ -19,13 +19,13 @@ const ANSWER_TIMEOUT_MS = 58_000;
 function followUpsFor(blocks: IrisBlock[]): string[] {
   const has = (t: IrisBlock["type"]) => blocks.some((b) => b.type === t);
   if (has("statement")) return [];
-  if (has("recurring")) return ["What's a normal month for me?", "Who do I send to most?"];
-  if (has("fees")) return ["What was my last payment?", "Where did my money go this month?"];
-  if (has("payments")) return ["Which payments keep repeating?", "Give me this month's statement"];
-  if (has("people")) return ["Which payments keep repeating?", "Compare with last month"];
-  if (has("breakdown")) return ["Who do I send to most?", "Give me this month's statement"];
-  if (has("comparison") || has("bar_chart")) return ["Where did my money go this month?", "How much have I paid in fees this year?"];
-  if (has("flow")) return ["Where did it go?", "Compare with last month", "Roast my spending"];
+  if (has("recurring")) return ["What's a normal month for me?", "Who do I send the most money to?"];
+  if (has("fees")) return ["What were my biggest transactions?", "Where did my money go this month?"];
+  if (has("payments")) return ["Get me a statement for this month", "Do I pay anyone regularly?"];
+  if (has("people")) return ["Do I pay anyone regularly?", "Have I sent more than last month?"];
+  if (has("breakdown")) return ["What were my biggest transactions?", "Get me a statement for this month"];
+  if (has("comparison") || has("bar_chart")) return ["Where did my money go this month?", "What were my biggest transactions?"];
+  if (has("flow")) return ["Where did it go?", "What were my biggest transactions?", "Roast my spending"];
   return [];
 }
 
@@ -327,7 +327,7 @@ export function ChatScreen({
           )}
         </div>
 
-        {empty && <ChatHome name={name} quiet={scan !== null && scan.txCount === 0} disabled={!online} onAsk={(q) => sendQuestion(q)} onOpenWrapped={onOpenWrapped} />}
+        {empty && <ChatHome name={name} quiet={scan !== null && scan.txCount === 0} topToken={scan?.topToken} disabled={!online} onAsk={(q) => sendQuestion(q)} onOpenWrapped={onOpenWrapped} />}
 
         {!isAnswering && !last?.error && last?.role === "assistant" && last.followUps && last.followUps.length > 0 && (
           <div className="flex flex-wrap gap-2 pt-4">
@@ -364,7 +364,7 @@ export function ChatScreen({
         onTyping={setTyping}
         isAnswering={isAnswering}
         disabled={!online || balanceUsd <= 0}
-        placeholder={balanceUsd <= 0 ? "Add funds to ask more" : "Ask about your money"}
+        placeholder={balanceUsd <= 0 ? "Add funds to ask more" : "Ask Iris about your money"}
       />
     </div>
   );

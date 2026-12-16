@@ -7,8 +7,8 @@ import { IrisAuthProvider } from "@/components/iris/privy-provider";
 const figtree = localFont({ src: "./fonts/Figtree.woff2", weight: "300 900", variable: "--font-figtree", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Iris · Understand your money.",
-  description: "Understand your money in plain words.",
+  title: "Iris: your personal financial agent",
+  description: "Understand your money. Ask about your wallet, find any transaction, and see where your money goes.",
 };
 
 export const viewport: Viewport = {

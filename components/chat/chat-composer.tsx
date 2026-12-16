@@ -10,7 +10,7 @@ export function ChatComposer({
   onTyping,
   isAnswering,
   disabled,
-  placeholder = "Ask about your money",
+  placeholder = "Ask Iris about your money",
 }: {
   onSend: (text: string) => void;
   onStop: () => void;

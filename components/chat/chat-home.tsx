@@ -1,17 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { isWrappedWindowOpen } from "@/lib/iris/adapter";
+import { startersFor } from "@/lib/iris/voice";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
 
-const STARTERS = [
-  "Where did my money go this month?",
-  "What was my last payment?",
-  "What's my money personality?",
-  "Roast my spending",
-  "I need a statement",
-];
-const QUIET_STARTERS = ["What can you tell me about a wallet?", "How do you work?"];
+const QUIET_STARTERS = ["What can you find out about a wallet?", "How do you work?"];
 
 const noSubscribe = () => () => {};
 
@@ -30,6 +24,7 @@ function useGreeting(): string {
 export function ChatHome({
   name,
   quiet,
+  topToken,
   disabled,
   onAsk,
   onOpenWrapped,
@@ -37,11 +32,14 @@ export function ChatHome({
   name: string;
   /** Nothing was found in this wallet, so questions about it would go nowhere. */
   quiet: boolean;
+  topToken?: string;
   disabled: boolean;
   onAsk: (question: string) => void;
   onOpenWrapped: () => void;
 }) {
   const greeting = useGreeting();
+  // A different mix for each new chat, so people keep discovering what they can ask.
+  const [pick] = useState(() => Math.floor(Math.random() * 60));
 
   return (
     <>
@@ -50,7 +48,7 @@ export function ChatHome({
           {greeting}, {name}
         </p>
         <h1 className="type-title mt-1 text-balance text-text">
-          {quiet ? "Paste any wallet and ask me about it." : "What do you want to know about your money?"}
+          {quiet ? "Paste any wallet and I'll look into it." : "What would you like to know about your money?"}
         </h1>
       </div>
 
@@ -67,7 +65,7 @@ export function ChatHome({
       )}
 
       <ul className="mt-3 flex flex-wrap gap-2" aria-label="Example questions">
-        {(quiet ? QUIET_STARTERS : STARTERS).map((q) => (
+        {(quiet ? QUIET_STARTERS : startersFor(topToken, pick)).map((q) => (
           <li key={q}>
             <button
               type="button"

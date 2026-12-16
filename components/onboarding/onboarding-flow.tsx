@@ -1,116 +1,91 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { Finding } from "@/lib/iris/scan";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { INTRO_BODY, INTRO_PROMISE, INTRO_TITLE } from "@/lib/iris/voice";
+import { IconArrowUp, IconDocument, IconFee } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
 import { TOPICS, TopicIcon, type TopicId } from "@/components/iris/topics";
-import { FindingView } from "@/components/onboarding/finding-view";
+import { IrisChart } from "@/components/iris/iris-chart";
 import { Pages } from "@/components/onboarding/pages";
 
-/** One example per topic, in the same view people get for their own wallet. */
-const EXAMPLES: { id: TopicId; finding: Finding }[] = [
-  { id: "spending", finding: { kind: "share", pct: 48, text: "One person got about half of what you sent." } },
-  { id: "flow", finding: { kind: "flow", received: 148.5, sent: 124.25, text: "You kept $24.25 this month." } },
-  {
-    id: "recurring",
-    finding: {
-      kind: "recurring",
-      text: "Three payments keep coming back.",
-      rows: [
-        { name: "Rent", usd: 60, when: "Monthly, next on 1 Jan" },
-        { name: "Mama", usd: 15, when: "Every two weeks" },
-        { name: "Internet", usd: 12, when: "Monthly, next on 5 Jan" },
-      ],
-    },
-  },
-  { id: "fees", finding: { kind: "fees", usd: 0.42, transactions: 86, text: "86 transactions cost you 42 cents." } },
-  { id: "statements", finding: { kind: "statement", text: "Proof of your money, ready to download." } },
-];
-const EXAMPLE_MS = 3200;
+const ABOUT: TopicId[] = ["spending", "flow", "recurring", "transactions", "fees"];
 
-function ExampleTour() {
-  const [current, setCurrent] = useState(0);
-  const [touched, setTouched] = useState(false);
-
-  // Plays by itself until someone takes over.
-  useEffect(() => {
-    if (touched || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const t = setTimeout(() => setCurrent((c) => (c + 1) % EXAMPLES.length), EXAMPLE_MS);
-    return () => clearTimeout(t);
-  }, [current, touched]);
-
+function Answer({ icon, tint, title, detail, value }: { icon: ReactNode; tint: TopicId; title: string; detail: string; value: string }) {
   return (
-    <>
-      <div key={current} className="iris-block-enter min-h-0 flex-1">
-        <FindingView finding={EXAMPLES[current].finding} hideAmounts={false} />
-      </div>
-      <div className="mt-5 flex flex-wrap gap-2">
-        {EXAMPLES.map((e, i) => (
-          <button
-            key={e.id}
-            type="button"
-            aria-pressed={i === current}
-            onClick={() => {
-              setTouched(true);
-              setCurrent(i);
-            }}
-            className={`flex min-h-10 items-center gap-2 rounded-full py-1 pl-1.5 pr-3.5 type-small transition-colors ${
-              i === current ? "bg-accent text-on-accent" : "bg-surface text-text"
-            }`}
-          >
-            <TopicIcon id={e.id} />
-            {TOPICS[e.id].label}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
-const CHAT = [
-  { from: "you", text: "Where did my money go?" },
-  { from: "iris", text: "Mostly to Mama. She got $42 of the $70 you sent." },
-  { from: "you", text: "How much have I paid in fees?" },
-  { from: "iris", text: "42 cents, all year. Your bank could never." },
-  { from: "you", text: "I need a statement for November" },
-  { from: "iris", text: "Done. 27 payments, ready to download as a PDF." },
-  { from: "you", text: "Roast my spending" },
-  { from: "iris", text: "Eleven payments under a dollar. You don't spend money, you sprinkle it." },
-] as const;
-const ANSWER_MS = 1500;
-const READ_MS = 1900;
-
-/** A chat that plays itself, keeping the last two questions on screen. */
-function ExampleChat() {
-  const [shown, setShown] = useState(1);
-  useEffect(() => {
-    if (shown >= CHAT.length) return;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const wait = CHAT[shown].from === "iris" ? ANSWER_MS : READ_MS;
-    const t = setTimeout(() => setShown(shown + 1), still ? 0 : wait);
-    return () => clearTimeout(t);
-  }, [shown]);
-  const thinking = shown < CHAT.length && CHAT[shown].from === "iris";
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col justify-end gap-3 overflow-hidden py-4" role="img" aria-label="An example chat with Iris">
-      {CHAT.slice(Math.max(0, shown - 4), shown).map((m) =>
-        m.from === "you" ? (
-          <p key={m.text} className="iris-line-in shrink-0 self-end rounded-[22px] rounded-br-[6px] bg-surface px-4 py-2.5 type-body text-text">
-            {m.text}
-          </p>
-        ) : (
-          <p key={m.text} className="iris-line-in shrink-0 type-headline text-text">
-            {m.text}
-          </p>
-        ),
-      )}
-      <IrisGlyph size={36} state={thinking ? "thinking" : "idle"} />
+    <div className="flex items-center gap-3 py-1">
+      <span
+        aria-hidden
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#101010]"
+        style={{ background: `var(--tint-${tint})` }}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block type-body font-semibold text-text">{title}</span>
+        <span className="block type-small text-text-muted">{detail}</span>
+      </span>
+      <span className="type-body font-semibold tabular-nums text-text">{value}</span>
     </div>
   );
 }
 
-/** Browsers only, before sign-in. There is no wallet yet, so this is about Iris and everything shown is an example. */
+/** An example chat. Every question here is one Iris can really answer. */
+const CHAT: { ask: string; answer: ReactNode }[] = [
+  {
+    ask: "Get me the transaction where I sent 50 USDC",
+    answer: <Answer icon={<IconArrowUp />} tint="transactions" title="Sent to Amina" detail="12 Nov at 14:32" value="50 USDC" />,
+  },
+  {
+    ask: "How much have I spent on fees this month?",
+    answer: <Answer icon={<IconFee />} tint="fees" title="Just 12 cents" detail="Across 23 transactions" value="$0.12" />,
+  },
+  {
+    ask: "Give me this month's transaction statement",
+    answer: <Answer icon={<IconDocument />} tint="statements" title="December statement" detail="Ready to download" value="PDF" />,
+  },
+];
+const FIRST_MS = 500;
+const THINK_MS = 800;
+const READ_MS = 1100;
+
+/** Plays once, then everything stays so it can be read. */
+function ExampleChat() {
+  /** Counts up: question, answer, question, answer… */
+  const [step, setStep] = useState(0);
+  const end = CHAT.length * 2;
+  useEffect(() => {
+    if (step >= end) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const wait = still ? 0 : step === 0 ? FIRST_MS : step % 2 === 1 ? THINK_MS : READ_MS;
+    const t = setTimeout(() => setStep(still ? end : step + 1), wait);
+    return () => clearTimeout(t);
+  }, [step, end]);
+
+  return (
+    <div className="flex flex-1 flex-col gap-5 pt-6">
+      {CHAT.map((c, i) => (
+        // Hidden lines keep their space, so nothing jumps as the chat plays.
+        <div key={c.ask} className="flex flex-col gap-2">
+          <p
+            className={`max-w-[88%] self-end rounded-[22px] rounded-br-[6px] bg-surface px-4 py-2.5 type-body text-text ${step > i * 2 ? "iris-line-in" : "opacity-0"}`}
+          >
+            {c.ask}
+          </p>
+          <div className="relative">
+            <div className={step > i * 2 + 1 ? "iris-line-in" : "opacity-0"}>{c.answer}</div>
+            {step === i * 2 + 1 && (
+              <span className="absolute left-0 top-2" aria-hidden>
+                <IrisGlyph size={32} state="thinking" />
+              </span>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Three pages about Iris, before any wallet is read. Everything shown is an example. */
 export function OnboardingFlow({ onDone }: { onDone: () => void }) {
   const [page, setPage] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -142,7 +117,7 @@ export function OnboardingFlow({ onDone }: { onDone: () => void }) {
         index={page}
         count={3}
         onIndex={setPage}
-        button={page === 2 ? "Get started" : "Next"}
+        button={page === 2 ? "Proceed" : "Next"}
         onButton={() => (page === 2 ? onDone() : setPage(page + 1))}
       >
         <div key={page} className="iris-block-enter flex min-h-0 flex-1 flex-col">
@@ -150,27 +125,37 @@ export function OnboardingFlow({ onDone }: { onDone: () => void }) {
             <>
               <div className="flex flex-1 items-center">
                 <div ref={eyeRef}>
-                  <IrisGlyph size={208} state="idle" ariaLabel="Iris" />
+                  <IrisGlyph size={168} state="idle" ariaLabel="Iris" />
                 </div>
               </div>
-              <h1 className="type-display text-text">Hey, I&apos;m Iris.</h1>
-              <p className="type-body mt-2 text-text-muted">
-                I look at your wallet and explain your money in plain words. I can look, but I can never move it.
-              </p>
+              <h1 className="type-display text-balance text-text">{INTRO_TITLE}</h1>
+              <p className="type-body mt-3 text-text-muted">{INTRO_BODY}</p>
+              <ul className="mt-5 flex flex-wrap gap-x-4 gap-y-2.5">
+                {ABOUT.map((id) => (
+                  <li key={id} className="flex items-center gap-2 type-small text-text">
+                    <TopicIcon id={id} />
+                    {TOPICS[id].label}
+                  </li>
+                ))}
+              </ul>
             </>
           )}
           {page === 1 && (
             <>
-              <h2 className="type-small text-text-muted">Examples of what I can show you</h2>
-              <ExampleTour />
+              <h1 className="type-display text-text">Just ask me.</h1>
+              <ExampleChat />
             </>
           )}
           {page === 2 && (
             <>
-              <h2 className="type-small text-text-muted">An example chat</h2>
-              <ExampleChat />
-              <h1 className="type-display text-text">Ask me anything.</h1>
-              <p className="type-body mt-2 text-text-muted">Serious or silly, I&apos;ll give you a straight answer.</p>
+              <div className="flex min-h-0 flex-1 items-center">
+                <IrisChart parts={[{ share: 1, color: "var(--accent)" }]} center="?" caption="your wallet" label="What is in your wallet?" />
+              </div>
+              <h1 className="type-display text-balance text-text">Now, let&apos;s see what your wallet says about you.</h1>
+              <p className="type-body mt-3 text-text-muted">
+                I&apos;ll go through your last 90 days and show you what stands out. You might be surprised.
+              </p>
+              <p className="type-small mt-4 text-text-muted">{INTRO_PROMISE}</p>
             </>
           )}
         </div>

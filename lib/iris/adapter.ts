@@ -169,7 +169,7 @@ export function mapResultCardToBlocks(card: ResultCardData, labels: Record<strin
       ];
     }
 
-    case "get_recent_payments": {
+    case "find_payments": {
       const items = list(data.payments).flatMap((p) => {
         const address = str(p.with);
         const at = str(p.at);
@@ -185,6 +185,8 @@ export function mapResultCardToBlocks(card: ResultCardData, labels: Record<strin
             name: str(p.with_name) ?? null,
             at,
             swap: p.part_of_swap === true,
+            hash: str(p.transaction_hash),
+            feeUsd: num(p.network_fee_usd),
           },
         ];
       });

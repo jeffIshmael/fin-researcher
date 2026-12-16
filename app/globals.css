@@ -21,6 +21,7 @@
   --tint-recurring: #9CCBF7;
   --tint-fees: #F2E08A;
   --tint-people: #F5AFC9;
+  --tint-transactions: #F5AFC9;
   --tint-statements: #D6C2F5;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;

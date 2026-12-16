@@ -4,6 +4,7 @@ import type { IrisBlock, PersonItem, TransactionItem } from "@/lib/iris/types";
 import { formatFee, formatMoney, resolvePersonLabel } from "@/lib/iris/adapter";
 import { nameFor } from "@/lib/iris/alias";
 import { IconArrowDown, IconArrowUp } from "@/components/iris/icons";
+import { PaymentsCard } from "@/components/iris/blocks/payments-card";
 import { StatementCard } from "@/components/iris/blocks/statement-cards";
 
 interface BlockCallbacks {
@@ -94,7 +95,7 @@ export function FlowCard({ received, sent, period, hideAmounts }: { received: nu
           </dd>
         </div>
         <div className="text-right">
-          <dt className="type-small text-text-muted">{net >= 0 ? "Kept" : "Over by"}</dt>
+          <dt className="type-small text-text-muted">{net >= 0 ? "More in" : "More out"}</dt>
           <dd className="type-headline text-text">
             <Amount value={net} hide={hideAmounts} />
           </dd>
@@ -350,31 +351,7 @@ export function MessageBlockView({ block, cb }: { block: IrisBlock; cb: BlockCal
         </div>
       );
     case "payments":
-      return (
-        <ul className={`${CARD} divide-y divide-border !py-1`}>
-          {block.items.map((p, i) => (
-            <li key={i} className="flex min-h-15 items-center gap-3 py-2.5">
-              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg ${p.direction === "in" ? "text-in" : "text-out"}`}>
-                {p.direction === "in" ? <IconArrowDown /> : <IconArrowUp />}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate type-body text-text">{resolvePersonLabel(p.address, p.name ?? undefined, cb.labels)}</span>
-                <span className="block type-small text-text-muted">
-                  {new Date(p.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-                  {p.swap && ", swap"}
-                </span>
-              </span>
-              <span className="shrink-0 type-body font-semibold tabular-nums text-text">
-                {p.usd !== null
-                  ? formatMoney(p.usd, "USD", cb.hideAmounts)
-                  : cb.hideAmounts
-                    ? "••••"
-                    : `${p.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${p.token}`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      );
+      return <PaymentsCard items={block.items} labels={cb.labels} hideAmounts={cb.hideAmounts} />;
     case "recurring":
       return (
         <ul className={`${CARD} divide-y divide-border !py-1`}>

@@ -1,7 +1,7 @@
 import { humanize } from "@/lib/utils";
 
 const LABELS: Record<string, string> = {
-  get_recent_payments: "Looking at your latest payments",
+  find_payments: "Searching your transactions",
   get_network_fees: "Adding up network fees",
   find_recurring_payments: "Looking for payments that repeat",
   get_monthly_history: "Going month by month",

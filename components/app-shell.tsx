@@ -84,7 +84,7 @@ export function AppShell() {
 
   let screen;
   if (!splashDone) screen = <SplashScreen ready={hydrated && auth.ready} onDone={onSplashDone} />;
-  else if (showOnboarding && auth.environment === "browser") {
+  else if (showOnboarding) {
     screen = (
       <OnboardingFlow
         onDone={() => {
@@ -215,7 +215,6 @@ function SignedIn({
     return (
       <FirstScan
         walletAddress={walletAddress}
-        introduce={inMiniPay}
         hideAmounts={hideAmounts}
         onScanned={rememberScan}
         onStart={(question) => {

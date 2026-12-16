@@ -67,6 +67,11 @@ export function IrisAuthProvider({ children }: { children: ReactNode }) {
     void detectMiniPay().then((found) => {
       if (cancelled) return;
       setEnvironment(found ? "minipay" : "browser");
+      if (!found && !PRIVY_APP_ID) {
+        console.error(
+          "Iris: sign-in is off because NEXT_PUBLIC_PRIVY_APP_ID was missing when this site was built. Add it to your host's environment variables, then redeploy.",
+        );
+      }
       if (found) void connectMiniPay();
     });
     return () => {

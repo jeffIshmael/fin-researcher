@@ -49,14 +49,14 @@ function buildSlides(y: YearReview, labels: Record<string, string>, hide: boolea
             { share: y.sent / (y.received + y.sent), color: "var(--out)" },
           ]}
           center={formatMoney(net)}
-          caption={net >= 0 ? "kept" : "over"}
+          caption={net >= 0 ? "more in" : "more out"}
           label={`${formatMoney(y.received)} in, ${formatMoney(y.sent)} out`}
         />
       ),
       title: `${usd(y.received)} came in. ${usd(y.sent)} went out.`,
       body:
         net >= 0
-          ? `You kept ${usd(net)} of it.`
+          ? `${usd(net)} more came in than went out.`
           : `You sent ${usd(net)} more than you received, so some of it was already yours.`,
     });
   }

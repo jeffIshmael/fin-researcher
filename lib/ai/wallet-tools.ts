@@ -6,6 +6,7 @@ import { errorMessage } from "@/lib/utils";
 import { findRecurring, monthlyHistory, summarizeFees } from "@/lib/wallet-data/insights";
 import { loadLedger } from "@/lib/wallet-data/ledger";
 import { parsePeriod } from "@/lib/wallet-data/period";
+import { searchPayments, type PaymentQuery } from "@/lib/wallet-data/search";
 
 const DAY = 86_400_000;
 const wallet = { type: "string", pattern: "^0x[0-9a-fA-F]{40}$", description: "Full wallet address" };
@@ -19,11 +20,19 @@ function define(name: string, description: string, properties: Record<string, un
 }
 
 export const WALLET_TOOLS = [
-  define("get_recent_payments", "The newest payments in or out, live, with person, amount, token and time (UTC).", {
-    limit: { type: "integer", minimum: 1, maximum: 10, description: "Default 5" },
-    direction: { type: "string", enum: ["in", "out", "any"] },
-    with_address: { type: "string", description: "Only payments with this other wallet" },
-  }),
+  define(
+    "find_payments",
+    "Finds payments from a description: by amount, token, sent or received, date, person, or biggest first. With no filters it returns the newest. Live.",
+    {
+      amount: { type: "number", exclusiveMinimum: 0, description: "The amount they remember, in the token, or in US dollars when no token is named" },
+      token: { type: "string", description: "USDT, USDC, USDm, CELO or another symbol" },
+      direction: { type: "string", enum: ["in", "out", "any"], description: "in = received, out = sent" },
+      with_address: { type: "string", description: "Only payments with this other wallet" },
+      period,
+      order: { type: "string", enum: ["newest", "largest"] },
+      limit: { type: "integer", minimum: 1, maximum: 10, description: "1 when they want one payment. Default 5" },
+    },
+  ),
   define("get_network_fees", "Network fees this wallet paid in a period: total, average, highest, and share of money sent.", { period }),
   define("find_recurring_payments", "Payments to or from the same person or app that repeat at a steady pace over the last year, with the next expected date.", {}),
   define("get_monthly_history", "Money in and out for each recent month, and a typical month's spending.", {
@@ -56,32 +65,55 @@ export async function runWalletTool(name: string, args: Record<string, unknown>,
         emit({ kind: "statement", walletAddress: address, period: rawPeriod, format });
         return { ok: true, data: { offered: true, period: rawPeriod } };
       }
-      case "get_recent_payments": {
-        const limit = int(args.limit, 1, 10, 5);
-        const other = typeof args.with_address === "string" ? args.with_address.toLowerCase() : "";
-        const match = (l: Awaited<ReturnType<typeof loadLedger>>) =>
-          l.payments.filter((p) => (args.direction === "in" || args.direction === "out" ? p.direction === args.direction : true) && (!other || p.other === other));
-        // Most answers are in the last month. Look further back only when they are not.
-        let ledger = await loadLedger(address, Date.now() - 30 * DAY);
-        if (match(ledger).length < limit) ledger = await loadLedger(address, Date.now() - 365 * DAY);
+      case "find_payments": {
+        const given = typeof args.period === "string";
+        const query: PaymentQuery = {
+          direction: args.direction === "in" || args.direction === "out" ? args.direction : undefined,
+          token: typeof args.token === "string" && args.token.trim() ? args.token : undefined,
+          amount: typeof args.amount === "number" && args.amount > 0 ? args.amount : undefined,
+          with: typeof args.with_address === "string" ? args.with_address : undefined,
+          order: args.order === "largest" ? "largest" : "newest",
+          limit: int(args.limit, 1, 10, 5),
+        };
+        const now = Date.now();
+        const look = async (from: number, to: number) => {
+          const ledger = await loadLedger(address, from);
+          return { ledger, found: searchPayments(ledger, { from, to }, query) };
+        };
+        // "The newest few" is nearly always in the last month. Anything else searches the year, then everything.
+        const plain = query.order === "newest" && query.amount === undefined;
+        let searched = given ? rawPeriod : plain ? "30d" : "1y";
+        let { ledger, found } = given ? await look(range.from, range.to) : await look(now - (plain ? 30 : 365) * DAY, now);
+        if (!given && plain && found.total < query.limit) {
+          searched = "1y";
+          ({ ledger, found } = await look(now - 365 * DAY, now));
+        }
+        if (!given && found.match !== "exact") {
+          searched = "all";
+          ({ ledger, found } = await look(0, now));
+        }
+        const fees = new Map(ledger.fees.map((f) => [f.hash, f.usd]));
         return {
           ok: true,
           data: {
             wallet_address: address,
             checked_at: new Date().toISOString(),
-            payments: match(ledger)
-              .slice(0, limit)
-              .map((p) => ({
-                direction: p.direction,
-                usd: p.usd === null ? null : Math.round(p.usd * 100) / 100,
-                amount: p.amount,
-                token: p.token,
-                with: p.other,
-                with_name: p.otherName,
-                is_app: p.otherIsApp,
-                at: new Date(p.at).toISOString(),
-                part_of_swap: p.swap,
-              })),
+            searched,
+            match: found.match,
+            total_matches: found.total,
+            payments: found.payments.map((p) => ({
+              direction: p.direction,
+              usd: p.usd === null ? null : Math.round(p.usd * 100) / 100,
+              amount: p.amount,
+              token: p.token,
+              with: p.other,
+              with_name: p.otherName,
+              is_app: p.otherIsApp,
+              at: new Date(p.at).toISOString(),
+              part_of_swap: p.swap,
+              network_fee_usd: fees.get(p.hash) ?? null,
+              transaction_hash: p.hash,
+            })),
             ...note(ledger.complete),
           },
         };
