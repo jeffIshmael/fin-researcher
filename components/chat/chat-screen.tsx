@@ -10,6 +10,7 @@ import { ChatComposer } from "@/components/chat/chat-composer";
 import { ChatHeader } from "@/components/chat/chat-header";
 import { ChatHome } from "@/components/chat/chat-home";
 import { Markdown } from "@/components/chat/markdown";
+import { IconArrowDown } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
 import { MessageBlockView } from "@/components/iris/blocks/message-blocks";
 
@@ -292,14 +293,14 @@ export function ChatScreen({
                 )}
                 {m.role === "user" ? (
                   <div className="flex justify-end pt-2">
-                    <p className="max-w-[84%] whitespace-pre-wrap rounded-[22px] rounded-br-[6px] bg-surface px-4 py-2.5 type-body text-text [overflow-wrap:anywhere]">
+                    <p className="max-w-[80%] whitespace-pre-wrap rounded-[20px] rounded-br-[6px] bg-bubble px-4 py-2.5 type-chat text-on-bubble [overflow-wrap:anywhere]">
                       {readable(m.text)}
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-4">
                     {m.text && (
-                      <div className="type-body text-text">
+                      <div className="type-chat text-text">
                         <Markdown>{readable(m.text)}</Markdown>
                       </div>
                     )}
@@ -324,7 +325,7 @@ export function ChatScreen({
           })}
 
           {streamingText && (
-            <div className="type-body text-text">
+            <div className="type-chat text-text">
               <Markdown>{readable(streamingText)}</Markdown>
             </div>
           )}
@@ -334,7 +335,7 @@ export function ChatScreen({
         <div className={`flex items-center gap-3 ${empty ? "mt-auto pt-2" : "pt-6"}`}>
           <IrisGlyph size={empty ? 72 : 36} state={eyeState} ariaLabel={isAnswering ? "Iris is thinking" : undefined} />
           {isAnswering && !streamingText && (
-            <p key={status} className="iris-block-enter type-body text-text-muted" role="status">
+            <p key={status} className="iris-block-enter type-chat text-text-muted" role="status">
               {status}
             </p>
           )}
@@ -364,9 +365,10 @@ export function ChatScreen({
           <button
             type="button"
             onClick={scrollToLatest}
-            className="pointer-events-auto h-11 rounded-full border border-border bg-surface px-5 type-small text-text"
+            aria-label="Go to the latest message"
+            className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full border border-border bg-bg text-text"
           >
-            Latest
+            <IconArrowDown />
           </button>
         </div>
       )}

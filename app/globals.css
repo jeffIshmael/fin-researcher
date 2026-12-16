@@ -8,6 +8,9 @@
   --text: #FFFFFF;
   --text-muted: #A9A5AD;
   --border: #2E2A36;
+  /* What the person wrote. Nothing else uses this colour, so a question is never taken for an answer. */
+  --bubble: #46308A;
+  --on-bubble: #FFFFFF;
   --on-accent: #101010;
   --danger: #F4A3A3;
   --in: #4ADE80;
@@ -35,6 +38,8 @@
   --text: #101010;
   --text-muted: #64606B;
   --border: #E4E1EC;
+  --bubble: #E3DBFF;
+  --on-bubble: #1E1147;
   --on-accent: #FFFFFF;
   --danger: #DC2626;
   --in: #15803D;
@@ -52,12 +57,15 @@
   --color-text: var(--text);
   --color-text-muted: var(--text-muted);
   --color-border: var(--border);
+  --color-bubble: var(--bubble);
+  --color-on-bubble: var(--on-bubble);
   --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
   --color-in: var(--in);
   --color-out: var(--out);
 
-  --font-sans: var(--font-figtree), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* The phone's own font, as chat apps use: Roboto on Android, San Francisco on iPhone. */
+  --font-sans: Roboto, -apple-system, "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -103,6 +111,13 @@ body {
   font-weight: 400;
 }
 
+/* Messages in the chat: one size and weight for questions and answers alike. */
+.type-chat {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
+}
+
 .type-small {
   font-size: 14px;
   line-height: 20px;
@@ -135,20 +150,13 @@ select:focus-visible {
   min-width: 0;
 }
 .md > :first-child { margin-top: 0; }
-/* The answer itself comes first, so it is set larger than the detail below it. */
-.md--lead > p:first-child {
-  font-size: 20px;
-  line-height: 27px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin-bottom: 0.45em;
-}
+.md h1, .md h2, .md h3, .md h4 { margin: 0.9em 0 0.3em; font-size: 16px; font-weight: 600; }
 .md > :last-child { margin-bottom: 0; }
-.md p { margin: 0.5em 0; line-height: 1.5; }
+.md p { margin: 0.65em 0; }
 .md ul, .md ol { margin: 0.5em 0; padding-left: 1.25em; }
 .md ul { list-style: disc; }
 .md ol { list-style: decimal; }
-.md li { margin: 0.25em 0; line-height: 1.5; }
+.md li { margin: 0.3em 0; }
 .md strong { font-weight: 600; }
 .md a { color: var(--accent-2); text-decoration: underline; text-underline-offset: 2px; }
 .md code {

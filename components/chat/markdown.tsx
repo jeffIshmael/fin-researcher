@@ -3,10 +3,8 @@ import remarkGfm from "remark-gfm";
 
 /** react-markdown does not render raw HTML and strips unsafe URL schemes by default. */
 export function Markdown({ children }: { children: string }) {
-  // The first sentence is the answer. Set it larger unless the model wrote a long paragraph.
-  const lead = children.trimStart().split("\n")[0].length <= 140;
   return (
-    <div className={lead ? "md md--lead" : "md"}>
+    <div className="md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{

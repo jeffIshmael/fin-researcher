@@ -340,7 +340,8 @@ export function MessageBlockView({ block, cb }: { block: IrisBlock; cb: BlockCal
               <dt className="type-small text-text-muted">Each, on average</dt>
               <dd className="type-body font-semibold tabular-nums text-text">{formatFee(block.average, cb.hideAmounts)}</dd>
             </div>
-            {block.percentOfSent !== null && (
+            {/* Someone who sent almost nothing can pay more in fees than they sent. That share says nothing useful. */}
+            {block.percentOfSent !== null && block.percentOfSent <= 100 && (
               <div className="text-right">
                 <dt className="type-small text-text-muted">Of what you sent</dt>
                 <dd className="type-body font-semibold tabular-nums text-text">

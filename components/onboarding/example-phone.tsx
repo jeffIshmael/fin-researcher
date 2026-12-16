@@ -132,7 +132,7 @@ export function ExamplePhone() {
           if (!past && phase === "type") return null;
           return (
             <div key={s.ask} className="space-y-3">
-              <p className="iris-line-in ml-auto w-fit max-w-[88%] rounded-[18px] rounded-br-[5px] bg-accent px-3 py-2 text-[13px] leading-[18px] text-on-accent">{s.ask}</p>
+              <p className="iris-line-in ml-auto w-fit max-w-[88%] rounded-[18px] rounded-br-[5px] bg-bubble px-3 py-2 text-[13px] leading-[18px] text-on-bubble">{s.ask}</p>
               {!past && phase === "think" ? <IrisGlyph size={24} state="thinking" /> : <Reply scene={s} units={past ? unitsIn(s) : n} />}
             </div>
           );
