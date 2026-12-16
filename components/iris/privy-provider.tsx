@@ -85,6 +85,10 @@ export function IrisAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    void fetch("/api/wake", { method: "POST" }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     void detectMiniPay().then((found) => {
       if (cancelled) return;

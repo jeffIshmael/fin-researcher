@@ -12,6 +12,8 @@ export const LIMITS = {
   /** Includes the model's own thinking, so it is far more than an answer needs. */
   maxOutputTokens: 8000,
   mcpConnectTimeoutMs: 15_000,
+  /** A sleeping agent needs about a minute. This leaves room for the work after it within one request. */
+  agentWakeMs: 40_000,
   mcpCallTimeoutMs: 45_000,
   toolCacheMs: 5 * 60_000,
 } as const;

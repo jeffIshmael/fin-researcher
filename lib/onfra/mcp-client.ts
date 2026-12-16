@@ -1,6 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { LIMITS } from "@/lib/config";
 import { getServerEnv } from "@/lib/env";
+import { usesAgent } from "@/lib/onfra/agent";
 import { errorMessage } from "@/lib/utils";
 import type { McpCallResult, McpTool } from "@/lib/onfra/types";
 
@@ -46,7 +47,7 @@ export async function withMcp<T>(fn: (session: McpSession) => Promise<T>): Promi
 
   try {
     try {
-      await withTimeout(client.connect(transport), LIMITS.mcpConnectTimeoutMs, "MCP connection");
+      await withTimeout(client.connect(transport), usesAgent() ? LIMITS.agentWakeMs : LIMITS.mcpConnectTimeoutMs, "MCP connection");
     } catch (e) {
       if (e instanceof McpError) throw e;
       throw new McpError(`Could not connect to the OnFRA MCP server: ${errorMessage(e)}`, "connection");

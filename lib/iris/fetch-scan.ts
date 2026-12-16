@@ -1,7 +1,7 @@
 import { readNdjson } from "@/lib/iris/ndjson";
 import type { ScanEvent, ScanStep, WalletScan } from "@/lib/iris/scan";
 
-export async function fetchScan(walletAddress: string, signal: AbortSignal, onStep?: (s: ScanStep) => void): Promise<WalletScan> {
+async function scanOnce(walletAddress: string, signal: AbortSignal, onStep?: (s: ScanStep) => void): Promise<WalletScan> {
   const res = await fetch("/api/scan", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -15,4 +15,20 @@ export async function fetchScan(walletAddress: string, signal: AbortSignal, onSt
     else throw new Error(ev.message);
   }
   throw new Error("The scan ended early.");
+}
+
+const KEEP_TRYING_MS = 80_000;
+
+/** Looks at the wallet. Tries again by itself for a while, as the agent may still be waking up. */
+export async function fetchScan(walletAddress: string, signal: AbortSignal, onStep?: (s: ScanStep) => void): Promise<WalletScan> {
+  const until = Date.now() + KEEP_TRYING_MS;
+  for (;;) {
+    try {
+      return await scanOnce(walletAddress, signal, onStep);
+    } catch (e) {
+      if (signal.aborted || Date.now() > until) throw e;
+      await new Promise((go) => setTimeout(go, 3000));
+      if (signal.aborted) throw e;
+    }
+  }
 }

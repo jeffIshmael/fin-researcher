@@ -16,6 +16,9 @@ const STEP_TEXT: { id: ScanStep; text: string }[] = [
   { id: "fees", text: "Counting your network fees" },
 ];
 
+/** After this long without a sign, say why it takes time. */
+const SLOW_MS = 8000;
+
 /** "Who is it?" makes sense under the finding, but the chat needs the whole question. */
 const FULL_QUESTION: Record<string, string> = {
   "Where did it go?": "Where did my money go in the last 30 days?",
@@ -55,6 +58,7 @@ export function FirstScan({
   const [scan, setScan] = useState<WalletScan | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [slow, setSlow] = useState(false);
   const [page, setPage] = useState(0);
   const onScannedRef = useRef(onScanned);
   useEffect(() => {
@@ -71,7 +75,11 @@ export function FirstScan({
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
-    return () => controller.abort();
+    const wait = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => {
+      clearTimeout(wait);
+      controller.abort();
+    };
   }, [walletAddress, attempt]);
 
   if (failed) {
@@ -83,6 +91,7 @@ export function FirstScan({
         button="Try again"
         onButton={() => {
           setFailed(false);
+          setSlow(false);
           setDone([]);
           setAttempt((n) => n + 1);
         }}
@@ -98,6 +107,7 @@ export function FirstScan({
   }
 
   if (!scan) {
+    const waking = slow && done.length === 0;
     const current = STEP_TEXT.find((s) => !done.includes(s.id)) ?? STEP_TEXT[STEP_TEXT.length - 1];
     return (
       <div className="flex h-full flex-col bg-bg px-6 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))]">
@@ -106,8 +116,8 @@ export function FirstScan({
         </div>
         <h1 className="type-display text-balance text-text">Let me get to know your wallet.</h1>
         <p className="type-body mt-3 text-text-muted">I&apos;m going through your activity, so you can ask me anything about it.</p>
-        <p key={current.id} role="status" className="iris-line-in mb-6 mt-5 flex h-14 items-center type-body text-accent">
-          {current.text}…
+        <p key={waking ? "waking" : current.id} role="status" className="iris-line-in mb-6 mt-5 flex h-14 items-center type-body text-accent">
+          {waking ? "I'm just waking up. This can take a minute." : `${current.text}…`}
         </p>
       </div>
     );
