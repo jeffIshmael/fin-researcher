@@ -53,7 +53,7 @@ export function SettingsSection({
           <Switch label="Light mode" on={theme === "light"} onToggle={onToggleTheme} />
           {onSignOut && (
             <button type="button" onClick={onSignOut} className={`${row} text-text`}>
-              Sign out
+              Log out
             </button>
           )}
           <button type="button" onClick={() => setConfirmDelete(true)} className={`${row} text-danger`}>

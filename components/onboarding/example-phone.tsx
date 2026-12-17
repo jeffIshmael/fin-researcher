@@ -65,7 +65,7 @@ function Reply({ scene, units }: { scene: Scene; units: number }) {
   const complete = units >= unitsIn(scene);
   return (
     <div className="space-y-2">
-      <p className="text-[13px] leading-[18px] text-text">{said.slice(0, units).join("")}</p>
+      <p className="text-pretty text-[13px] leading-[18px] text-text">{said.slice(0, units).join("")}</p>
       {rows.length > 0 && (
         <dl className="space-y-1.5 rounded-[14px] bg-surface p-3 text-[12px] leading-4">
           {rows.map(([k, v]) => (
@@ -113,7 +113,7 @@ export function ExamplePhone() {
   const draft = phase === "type" ? all[scene].ask.slice(0, n) : "";
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-[272px] flex-1 flex-col overflow-hidden rounded-[38px] border-[6px] border-border bg-bg" role="img" aria-label="An example of someone texting Iris: they ask for a transaction, their fees and a statement, and Iris answers each one">
+    <div className="mx-auto flex min-h-0 w-full max-w-[352px] flex-1 flex-col overflow-hidden rounded-[38px] border-[6px] border-border bg-bg" role="img" aria-label="An example of someone texting Iris: they ask for a transaction, their fees and a statement, and Iris answers each one">
       <div className="relative flex h-8 shrink-0 items-center justify-between px-5 text-[11px] font-semibold text-text" aria-hidden>
         <span>9:41</span>
         <span className="absolute left-1/2 top-2 h-4 w-16 -translate-x-1/2 rounded-full bg-border" />
@@ -132,7 +132,7 @@ export function ExamplePhone() {
           if (!past && phase === "type") return null;
           return (
             <div key={s.ask} className="space-y-3">
-              <p className="iris-line-in ml-auto w-fit max-w-[88%] rounded-[18px] rounded-br-[5px] bg-bubble px-3 py-2 text-[13px] leading-[18px] text-on-bubble">{s.ask}</p>
+              <p className="iris-line-in ml-auto w-fit max-w-[84%] text-balance rounded-[18px] rounded-br-[5px] bg-bubble px-3 py-2 text-[13px] leading-[18px] text-on-bubble">{s.ask}</p>
               {!past && phase === "think" ? <IrisGlyph size={24} state="thinking" /> : <Reply scene={s} units={past ? unitsIn(s) : n} />}
             </div>
           );

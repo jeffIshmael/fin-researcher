@@ -16,6 +16,7 @@ import {
   IconFlow,
   IconHistory,
   IconInfo,
+  IconLogOut,
   IconNewChat,
   IconSettings,
   IconUsers,
@@ -77,6 +78,7 @@ export function MenuDrawer({
   onSelectSection,
   onNewChat,
   onAddFunds,
+  onLogOut,
 }: {
   open: boolean;
   /** Null while it is unknown, or while questions are free. */
@@ -89,6 +91,8 @@ export function MenuDrawer({
   onSelectSection: (id: SectionId) => void;
   onNewChat: () => void;
   onAddFunds: () => void;
+  /** Browsers only. In MiniPay the wallet belongs to the app, so there is nothing to log out of. */
+  onLogOut?: () => void;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -193,6 +197,7 @@ export function MenuDrawer({
                       </a>
                     </li>
                   )}
+                  {g.title === "More" && onLogOut && row("Log out", <MenuIcon><IconLogOut /></MenuIcon>, onLogOut)}
                 </ul>
               </section>
             ))}

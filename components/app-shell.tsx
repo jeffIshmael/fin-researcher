@@ -366,6 +366,7 @@ function SignedIn({
         onNewChat={startNewChat}
         onSelectSection={(id) => (id === "wrapped" ? setWrapped({ wallet: walletAddress, year: CARD_YEAR }) : setActiveSection(id))}
         onAddFunds={() => setAddFundsOpen(true)}
+        onLogOut={onSignOut}
       />
 
       {explainTx && (

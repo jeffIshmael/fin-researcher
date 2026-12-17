@@ -36,7 +36,7 @@ export function OnboardingFlow({ onDone }: { onDone: () => void }) {
       onPointerUp={() => gaze(0, 0)}
       onPointerCancel={() => gaze(0, 0)}
     >
-      <Pages index={page} count={2} onIndex={setPage} button={page === 1 ? "Show me my wallet" : "Next"} onButton={() => (page === 1 ? onDone() : setPage(1))}>
+      <Pages index={page} count={2} onIndex={setPage} button={page === 1 ? "Proceed" : "Next"} onButton={() => (page === 1 ? onDone() : setPage(1))}>
         <div key={page} className="iris-block-enter flex min-h-0 flex-1 flex-col">
           {page === 0 ? (
             <>
