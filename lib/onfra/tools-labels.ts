@@ -5,6 +5,7 @@ const LABELS: Record<string, string> = {
   get_network_fees: "Adding up network fees",
   find_recurring_payments: "Looking for payments that repeat",
   get_monthly_history: "Going month by month",
+  get_year_review: "Looking back at the year",
   prepare_statement: "Preparing your statement",
   analyze_wallet: "Looking over the wallet",
   get_cash_flow_summary: "Adding up money in and out",

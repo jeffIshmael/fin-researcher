@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { uid } from "@/lib/utils";
+import { CARD_YEAR } from "@/lib/iris/recap/card";
 import type { IrisChatMessage, SectionId, TransactionItem } from "@/lib/iris/types";
 import type { WalletScan } from "@/lib/iris/scan";
 import { deleteChats } from "@/lib/iris/chats";
@@ -165,7 +166,8 @@ function SignedIn({
   const [activeSection, setActiveSection] = useState<SectionId | null>(null);
   /** Set when another page opens Transactions about one wallet. Going back returns to that page. */
   const [transactionsFor, setTransactionsFor] = useState<{ person: string; from: SectionId } | null>(null);
-  const [wrappedOpen, setWrappedOpen] = useState(false);
+  /** Whose year is on screen, and which one. */
+  const [wrapped, setWrapped] = useState<{ wallet: string; year: number } | null>(null);
   const [explainTx, setExplainTx] = useState<TransactionItem | null>(null);
   const [namingAddress, setNamingAddress] = useState<string | null>(null);
   const [addFundsOpen, setAddFundsOpen] = useState(false);
@@ -290,7 +292,7 @@ function SignedIn({
         onNamePerson={setNamingAddress}
         onOpenSafety={() => setPendingPrompt("Is my wallet safe?")}
         onAddFunds={() => setAddFundsOpen(true)}
-        onOpenWrapped={() => setWrappedOpen(true)}
+        onOpenWrapped={(of) => setWrapped(of ?? { wallet: walletAddress, year: CARD_YEAR })}
         onToast={setToast}
         pendingPrompt={pendingPrompt}
         onClearPendingPrompt={clearPendingPrompt}
@@ -349,7 +351,7 @@ function SignedIn({
         onCopyAddress={inMiniPay ? undefined : () => void copyAddress()}
         onClose={() => setMenuOpen(false)}
         onNewChat={startNewChat}
-        onSelectSection={(id) => (id === "wrapped" ? setWrappedOpen(true) : setActiveSection(id))}
+        onSelectSection={(id) => (id === "wrapped" ? setWrapped({ wallet: walletAddress, year: CARD_YEAR }) : setActiveSection(id))}
         onAddFunds={() => setAddFundsOpen(true)}
       />
 
@@ -381,13 +383,15 @@ function SignedIn({
         />
       )}
 
-      {wrappedOpen && (
+      {wrapped && (
         <WrappedViewer
-          walletAddress={walletAddress}
+          walletAddress={wrapped.wallet}
+          year={wrapped.year}
+          ownWallet={walletAddress}
           labels={labels}
           hideAmounts={hideAmounts}
           onNamePerson={setNamingAddress}
-          onClose={() => setWrappedOpen(false)}
+          onClose={() => setWrapped(null)}
           onToast={setToast}
         />
       )}

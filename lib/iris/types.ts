@@ -84,6 +84,8 @@ export type IrisBlock =
       type: "recurring";
       items: { direction: "in" | "out"; address: string; name: string | null; usd: number; sameAmount: boolean; rhythm: string; next: string | null }[];
     }
+  /** A year of any wallet, with a button that plays its full story. */
+  | { type: "wrapped"; wallet: string; year: number; personality: string | null; payments: number; activeDays: number; month: string | null; token: string | null }
   | { type: "low_balance" }
   /** There is money on this wallet, added from another device. */
   | { type: "confirm_wallet" };

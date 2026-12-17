@@ -4,6 +4,7 @@ import type { IrisBlock, PersonItem, TransactionItem } from "@/lib/iris/types";
 import { formatFee, formatMoney, resolvePersonLabel } from "@/lib/iris/adapter";
 import { nameFor } from "@/lib/iris/alias";
 import { IconArrowDown, IconArrowUp } from "@/components/iris/icons";
+import { IrisGlyph } from "@/components/iris/iris-glyph";
 import { PaymentsCard } from "@/components/iris/blocks/payments-card";
 import { StatementCard } from "@/components/iris/blocks/statement-cards";
 
@@ -16,7 +17,7 @@ interface BlockCallbacks {
   onNamePerson: (address: string) => void;
   onOpenSafety: () => void;
   onAddFunds: () => void;
-  onOpenWrapped: () => void;
+  onOpenWrapped: (of?: { wallet: string; year: number }) => void;
   onToast: (msg: string) => void;
 }
 
@@ -434,6 +435,45 @@ export function MessageBlockView({ block, cb }: { block: IrisBlock; cb: BlockCal
           </button>
         </div>
       );
+    case "wrapped": {
+      const own = block.wallet.toLowerCase() === cb.walletAddress.toLowerCase();
+      const facts = [
+        ["Payments", block.payments.toLocaleString("en-US")],
+        ["Days active", String(block.activeDays)],
+        ...(block.month ? [["Busiest month", block.month]] : []),
+        ...(block.token ? [["Go-to token", block.token]] : []),
+      ];
+      return (
+        <div className="iris-wrapped-card rounded-[22px] p-4 text-white">
+          <div className="flex items-center gap-3">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#101010]">
+              <IrisGlyph size={36} state="happy" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate type-small text-[#D6C2F5]">
+                {own ? "Your" : `${nameFor(block.wallet, cb.labels)}, `} {block.year} Wrapped
+              </p>
+              <p className="truncate text-[18px] font-bold leading-6">{block.personality ?? "Just getting started"}</p>
+            </div>
+          </div>
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
+            {facts.map(([k, v]) => (
+              <div key={k} className="min-w-0">
+                <dt className="type-caption text-[#B9A3EE]">{k}</dt>
+                <dd className="truncate text-[16px] font-bold leading-6 tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <button
+            type="button"
+            onClick={() => cb.onOpenWrapped({ wallet: block.wallet, year: block.year })}
+            className="mt-4 h-12 w-full rounded-full bg-[#D6C2F5] text-[15px] font-semibold text-[#101010]"
+          >
+            See the full story
+          </button>
+        </div>
+      );
+    }
     case "low_balance":
       return (
         <div className={CARD}>

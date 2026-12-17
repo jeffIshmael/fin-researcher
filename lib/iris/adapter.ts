@@ -216,6 +216,26 @@ export function mapResultCardToBlocks(card: ResultCardData, labels: Record<strin
       return items.length > 0 ? [{ type: "recurring", items }] : [];
     }
 
+    case "get_year_review": {
+      const wallet = str(data.wallet_address);
+      const year = num(data.year);
+      const payments = num(data.payments);
+      if (!wallet || !ADDRESS.test(wallet) || year === null || !payments) return [];
+      const month = str(obj(data.busiest_month).month);
+      return [
+        {
+          type: "wrapped",
+          wallet,
+          year,
+          personality: str(obj(data.personality).name) ?? null,
+          payments,
+          activeDays: num(data.active_days) ?? 0,
+          month: month ? new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" }) : null,
+          token: str(obj(data.favourite_token).token) ?? null,
+        },
+      ];
+    }
+
     case "get_monthly_history": {
       const months = list(data.months);
       const bars = months.map((m, i) => ({

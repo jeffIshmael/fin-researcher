@@ -3,6 +3,8 @@ import { formatFee, resolvePersonLabel } from "@/lib/iris/adapter";
 import { busiestMonth, type MomentId } from "@/lib/iris/recap/eye";
 import type { YearPattern, YearReview } from "@/lib/wallet-data/insights";
 
+/** The year with cards and links to share. */
+export const RECAP_YEAR = 2026;
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -56,13 +58,13 @@ const percent = (share: number) => (share > 0.99 && share < 1 ? "99%" : share < 
 const nth = (d: number) => `${d}${d % 10 === 1 && d !== 11 ? "st" : d % 10 === 2 && d !== 12 ? "nd" : d % 10 === 3 && d !== 13 ? "rd" : "th"}`;
 export const dateOf = (year: number, day: number) => new Date(Date.UTC(year, 0, 1 + day)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 
-function patternWords(p: YearPattern, y: YearReview, name: (address: string, own: string | null) => string | null): Pick<Moment, "say" | "mine"> {
+function patternWords(p: YearPattern, y: YearReview, own: boolean, name: (address: string, own: string | null) => string | null): Pick<Moment, "say" | "mine"> {
   const on = (d: number) => dateOf(y.year, d);
   switch (p.kind) {
     case "early_money": {
       const when = p.fromDay === p.toDay ? `on the ${nth(p.fromDay)}` : `between the ${nth(p.fromDay)} and the ${nth(p.toDay)}`;
       return {
-        say: () => ({ title: `Money tends to reach you ${when}.`, body: `${percent(p.share)} of everything that came in arrived then, across ${count(p.months, "different month")}.` }),
+        say: () => ({ title: `Money tends to ${own ? "reach you" : "arrive"} ${when}.`, body: `${percent(p.share)} of everything that came in arrived then, across ${count(p.months, "different month")}.` }),
         mine: () => `Money finds me ${when} of the month.`,
       };
     }
@@ -78,7 +80,7 @@ function patternWords(p: YearPattern, y: YearReview, name: (address: string, own
       const faster = p.after > p.before;
       return {
         say: () => ({
-          title: faster ? "You picked up speed in July." : "Most of your year happened before July.",
+          title: faster ? `${own ? "You" : "It"} picked up speed in July.` : `Most of ${own ? "your" : "its"} year happened before July.`,
           body: `${count(p.before, "payment")} in the first half of the year, and ${p.after.toLocaleString("en-US")} since.`,
         }),
         mine: () => (faster ? `My ${y.year} picked up speed in July.` : `Most of my ${y.year} happened before July.`),
@@ -86,7 +88,7 @@ function patternWords(p: YearPattern, y: YearReview, name: (address: string, own
     }
     case "streak":
       return {
-        say: () => ({ title: `${p.length} days in a row.`, body: `From ${on(p.from)}, your money moved every single day. That was your longest streak.` }),
+        say: () => ({ title: `${p.length} days in a row.`, body: `From ${on(p.from)}, ${own ? "your " : ""}money moved every single day. That was ${own ? "your" : "its"} longest streak.` }),
         mine: () => `${p.length} days in a row: my longest streak of ${y.year}.`,
       };
     case "quiet":
@@ -97,15 +99,24 @@ function patternWords(p: YearPattern, y: YearReview, name: (address: string, own
   }
 }
 
-export function momentsOf(y: YearReview, labels: Record<string, string>): Moment[] {
+/** The habit behind a personality is written for its owner. About another wallet it is told from the outside. */
+export const whyOf = (why: string, own: boolean) =>
+  own ? why : why.replace("what you sent", "what it sent").replace("payments you sent", "payments it sent").replace("of your ", "of its ").replace(/^You /, "It ");
+
+/**
+ * The year as a story. For somebody else's wallet (`viewer` is then whoever is watching) it says "this wallet" instead
+ * of "you", and nothing can be shared as if it were theirs.
+ */
+export function momentsOf(y: YearReview, labels: Record<string, string>, viewer: string | null = null): Moment[] {
+  const own = viewer === null;
   const nameOf = (address: string, own: string | null) => (labels[address.toLowerCase()] || own ? resolvePersonLabel(address, own ?? undefined, labels) : null);
   const first = y.days.findIndex((d) => d[2] > 0);
   const moments: Moment[] = [
     {
       id: "open",
       say: () => ({
-        title: `Your ${y.year}, through the eyes of Iris.`,
-        body: `Every line is a day. Your money moved on ${y.activeDays} of them.${first > 30 ? ` It all starts on ${dateOf(y.year, first)}.` : ""}`,
+        title: `${own ? "Your" : "This wallet's"} ${y.year}, through the eyes of Iris.`,
+        body: `Every line is a day. ${own ? "Your money" : "Money"} moved on ${y.activeDays} of them.${first > 30 ? ` It all starts on ${dateOf(y.year, first)}.` : ""}`,
       }),
     },
   ];
@@ -121,7 +132,7 @@ export function momentsOf(y: YearReview, labels: Record<string, string>): Moment
         amounts
           ? {
               title: `${usd(y.received)} came in. ${usd(y.sent)} went out.`,
-              body: Math.abs(net) < 0.01 ? "In and out came to the same." : net > 0 ? `That's ${usd(net)} more in than out.` : `That's ${usd(net)} more out than in, so some of it was already yours.`,
+              body: Math.abs(net) < 0.01 ? "In and out came to the same." : net > 0 ? `That's ${usd(net)} more in than out.` : `That's ${usd(net)} more out than in${own ? ", so some of it was already yours" : ""}.`,
               tones: [[usd(y.received), IN], [usd(y.sent), OUT]],
               bodyTones: [[usd(net), LEFT]],
             }
@@ -137,7 +148,7 @@ export function momentsOf(y: YearReview, labels: Record<string, string>): Moment
     moments.push({
       id: "day",
       say: (amounts) => ({
-        title: `${date} was your biggest day.`,
+        title: `${date} was ${own ? "your" : "its"} biggest day.`,
         body: !amounts
           ? "More money moved than on any other day."
           : b.in > 0 && b.out > 0
@@ -157,7 +168,7 @@ export function momentsOf(y: YearReview, labels: Record<string, string>): Moment
     moments.push({
       id: "month",
       say: (amounts) => ({
-        title: `${MONTHS[month]} was your busiest month.`,
+        title: `${MONTHS[month]} was ${own ? "your" : "its"} busiest month.`,
         body:
           `${count(y.monthPayments[month], "payment")}${amounts ? `, worth ${usd(worth(month))}` : ""}.` +
           (richest !== null && richest !== month ? ` ${MONTHS[richest]} had fewer, but moved more money${amounts ? `: ${usd(worth(richest))}` : ""}.` : ""),
@@ -171,8 +182,8 @@ export function momentsOf(y: YearReview, labels: Record<string, string>): Moment
     moments.push({
       id: "token",
       say: () => ({
-        title: `${a.token} was your go-to.`,
-        body: b ? `It made up ${percent(a.share)} of the value you moved. ${b.token} came next with ${percent(b.share)}.` : "Every payment you sent or received was in it.",
+        title: `${a.token} was ${own ? "your" : "its"} go-to.`,
+        body: b ? `It made up ${percent(a.share)} of the value ${own ? "you moved" : "that moved"}. ${b.token} came next with ${percent(b.share)}.` : own ? "Every payment you sent or received was in it." : "Every payment was in it.",
       }),
       mine: () => (b ? `${a.token} was my go-to in ${y.year}: ${percent(a.share)} of all I moved.` : `${a.token} did all the work in my ${y.year}.`),
     });
@@ -182,7 +193,7 @@ export function momentsOf(y: YearReview, labels: Record<string, string>): Moment
   if (weekday !== null && y.payments >= 10 && y.weekdays[weekday] / y.payments >= 0.2) {
     moments.push({
       id: "weekday",
-      say: () => ({ title: `Your money loves a ${WEEKDAYS[weekday]}.`, body: `${y.weekdays[weekday]} of your ${y.payments.toLocaleString("en-US")} payments landed on one.${y.lateNight >= 3 ? ` And ${y.lateNight} happened after midnight.` : ""}` }),
+      say: () => ({ title: `${own ? "Your money" : "This wallet"} loves a ${WEEKDAYS[weekday]}.`, body: `${y.weekdays[weekday]} of ${own ? "your" : "its"} ${y.payments.toLocaleString("en-US")} payments landed on one.${y.lateNight >= 3 ? ` And ${y.lateNight} happened after midnight.` : ""}` }),
       mine: () => `My money loves a ${WEEKDAYS[weekday]}.`,
     });
   }
@@ -190,16 +201,17 @@ export function momentsOf(y: YearReview, labels: Record<string, string>): Moment
   // The pattern may be about the same address. Then once is enough.
   if (y.top && y.top.times >= 3 && !(y.pattern?.kind === "recurring" && y.pattern.address === y.top.address)) {
     const t = y.top;
-    const name = nameOf(t.address, t.name);
+    const isViewer = viewer !== null && t.address.toLowerCase() === viewer.toLowerCase();
+    const name = isViewer ? "You" : nameOf(t.address, t.name);
     moments.push({
       id: "person",
       say: (amounts) => ({
-        title: name ? `${name} was your number one.` : "One address stood out.",
-        body: `You sent ${name ? "" : "it "}${amounts ? `${usd(t.usd)} in ` : ""}${count(t.times, "payment")}, ${percent(t.share)} of all you sent.${
+        title: name ? `${name} ${isViewer ? "were" : "was"} ${own ? "your" : "its"} number one.` : "One address stood out.",
+        body: `${own ? `You sent ${name ? "" : "it "}` : isViewer ? "It sent you " : `It sent ${name ? "" : "that address "}`}${amounts ? `${usd(t.usd)} in ` : ""}${count(t.times, "payment")}, ${percent(t.share)} of all ${own ? "you" : "it"} sent.${
           name ? "" : ` The last one was ${amounts ? `${usd(t.lastUsd)} ` : ""}on ${new Date(t.lastAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.`
         }`,
       }),
-      unnamed: name || t.isApp ? undefined : t.address,
+      unnamed: !own || name || t.isApp ? undefined : t.address,
     });
   }
 
@@ -209,13 +221,14 @@ export function momentsOf(y: YearReview, labels: Record<string, string>): Moment
     moments.push({
       id: "fees",
       say: (amounts) => ({
-        title: amounts ? `Moving it all cost you ${formatFee(f.usd, false)}.` : `Each move cost you ${eachOne}.`,
+        title: amounts ? `Moving it all cost ${own ? "you " : ""}${formatFee(f.usd, false)}.` : `Each move cost ${own ? "you " : ""}${eachOne}.`,
         body: `That's the network fee for ${count(f.transactions, "transaction")}${f.transactions === 1 ? "" : amounts ? `, ${eachOne} each on average` : ", on average"}. Swap and app fees aren't part of it.`,
       }),
       mine: (amounts) => (amounts ? `Moving my money all year cost me ${formatFee(f.usd, false)}.` : `${count(f.transactions, "transaction")}, ${f.transactions === 1 ? eachOne : `${eachOne} each`}. That's what it cost to move my money.`),
     });
   }
 
-  if (y.pattern) moments.push({ id: "pattern", lead: "One thing I noticed", ...patternWords(y.pattern, y, nameOf) });
-  return moments;
+  if (y.pattern) moments.push({ id: "pattern", lead: "One thing I noticed", ...patternWords(y.pattern, y, own, nameOf) });
+  // Pictures say "my" and lead to the 2026 card, so they are only for the person whose year that is.
+  return own && y.year === RECAP_YEAR ? moments : moments.map((m) => ({ ...m, mine: undefined }));
 }

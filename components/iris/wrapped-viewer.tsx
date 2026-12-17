@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { cardOf, isWholeReview, packCard } from "@/lib/iris/recap/card";
+import { CARD_YEAR, cardOf, isWholeReview, packCard } from "@/lib/iris/recap/card";
 import { LOOK } from "@/lib/iris/recap/eye";
 import { momentImage } from "@/lib/iris/recap/moment-image";
-import { dateOf, momentsOf, toned, type Moment, type Tones } from "@/lib/iris/recap/story";
+import { dateOf, momentsOf, toned, whyOf, type Moment, type Tones } from "@/lib/iris/recap/story";
 import type { YearReview } from "@/lib/wallet-data/insights";
 import { IconClose } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
@@ -105,8 +105,45 @@ function Ending({ review, onToast }: { review: YearReview; onToast: (msg: string
   );
 }
 
+/** The last page of another wallet's year, or of an older one: what stood out, without a card to share. */
+function PlainEnding({ review, own, onClose }: { review: YearReview; own: boolean; onClose: () => void }) {
+  const card = cardOf(review, false);
+  const facts = [
+    ["Payments", card.payments.toLocaleString("en-US")],
+    ["Days active", String(card.activeDays)],
+    ...(card.month ? [["Busiest month", card.month]] : []),
+    ...(card.token ? [["Go-to token", card.token]] : []),
+  ];
+  return (
+    <div className="iris-block-enter relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex min-h-[180px] flex-1 items-center">
+        <IrisGlyph size={160} state="happy" />
+      </div>
+      <p className="type-body text-text-muted">That was {own ? "your" : "this wallet's"} {review.year}.</p>
+      <h1 className="mt-1 text-[32px] font-extrabold leading-[35px] tracking-[-0.02em]">{`${own ? "You're" : "It's"} ${review.personality?.name ?? "just getting started"}.`}</h1>
+      {review.personality && <p className="type-body mt-2 text-text-muted">{whyOf(review.personality.why, own)}</p>}
+      <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-4">
+        {facts.map(([k, v]) => (
+          <div key={k}>
+            <dt className="type-small text-text-muted">{k}</dt>
+            <dd className="type-title">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <button type="button" onClick={onClose} className="mt-7 h-14 w-full shrink-0 rounded-full bg-accent type-body font-semibold text-on-accent">
+        Back to the chat
+      </button>
+      <p className="pt-3 text-center type-caption text-text-muted">
+        From public payments on Celo. {review.complete ? "" : "This wallet is very busy, so only its most recent payments are in here. "}{!own && "Iris can\u2019t tell who owns a wallet."}
+      </p>
+    </div>
+  );
+}
+
 export function WrappedViewer({
   walletAddress,
+  year,
+  ownWallet,
   labels,
   hideAmounts,
   onNamePerson,
@@ -114,6 +151,9 @@ export function WrappedViewer({
   onToast,
 }: {
   walletAddress: string;
+  year: number;
+  /** The person watching. Their own year speaks to them; another wallet's is told from the outside. */
+  ownWallet: string;
   labels: Record<string, string>;
   hideAmounts: boolean;
   onNamePerson: (address: string) => void;
@@ -133,7 +173,7 @@ export function WrappedViewer({
     fetch("/api/wrapped", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ walletAddress, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+      body: JSON.stringify({ walletAddress, year, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -145,9 +185,11 @@ export function WrappedViewer({
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [walletAddress, attempt]);
+  }, [walletAddress, year, attempt]);
 
-  const moments = useMemo(() => (review && review.payments > 0 ? momentsOf(review, labels) : []), [review, labels]);
+  const own = walletAddress.toLowerCase() === ownWallet.toLowerCase();
+  const viewer = own ? null : ownWallet;
+  const moments = useMemo(() => (review && review.payments > 0 ? momentsOf(review, labels, viewer) : []), [review, labels, viewer]);
   const count = moments.length + 1;
   const moment = moments[index] as Moment | undefined;
   const ending = moments.length > 0 && !moment;
@@ -174,8 +216,8 @@ export function WrappedViewer({
   const message = failed
     ? { eye: "idle" as const, title: "I couldn't look back just now.", body: "The public records didn't answer. Try again in a moment." }
     : review && moments.length === 0
-      ? { eye: "idle" as const, title: "2026 was quiet here.", body: "I couldn't find any payments this year. Come back once this wallet has a story." }
-      : { eye: "thinking" as const, title: "Opening your 2026", body: "I'm reading every payment since January." };
+      ? { eye: "idle" as const, title: `${year} was quiet here.`, body: "I couldn't find any payments that year. Come back once this wallet has a story." }
+      : { eye: "thinking" as const, title: own ? `Opening your ${year}` : `Opening this wallet's ${year}`, body: "I'm reading every payment since January." };
   const atTop = moment?.id === "fees";
   const pill = "h-11 rounded-full border border-current px-5 type-small font-semibold";
 
@@ -183,7 +225,7 @@ export function WrappedViewer({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="2026 Wrapped"
+      aria-label={`${year} Wrapped`}
       className="iris-story iris-block-enter absolute inset-0 z-40 select-none overflow-hidden"
       style={{ background: look.bg, color: look.ink } as CSSProperties}
       onPointerDown={() => {
@@ -271,7 +313,7 @@ export function WrappedViewer({
           </div>
         )}
 
-        {ending && review && <Ending review={review} onToast={onToast} />}
+        {ending && review && (own && year === CARD_YEAR ? <Ending review={review} onToast={onToast} /> : <PlainEnding review={review} own={own} onClose={onClose} />)}
       </div>
 
       {sharing && moment && review && <ShareMoment review={review} moment={moment} onClose={() => setSharing(false)} onToast={onToast} />}

@@ -90,7 +90,7 @@ export function ChatScreen({
   onNamePerson: (address: string) => void;
   onOpenSafety: () => void;
   onAddFunds: () => void;
-  onOpenWrapped: () => void;
+  onOpenWrapped: (of?: { wallet: string; year: number }) => void;
   onToast: (msg: string) => void;
   pendingPrompt: string | null;
   onClearPendingPrompt: () => void;
@@ -341,7 +341,7 @@ export function ChatScreen({
           )}
         </div>
 
-        {empty && <ChatHome quiet={scan !== null && scan.txCount === 0} topToken={scan?.topToken} disabled={!online} onAsk={(q) => sendQuestion(q)} onOpenWrapped={onOpenWrapped} />}
+        {empty && <ChatHome quiet={scan !== null && scan.txCount === 0} topToken={scan?.topToken} disabled={!online} onAsk={(q) => sendQuestion(q)} onOpenWrapped={() => onOpenWrapped()} />}
 
         {!isAnswering && !last?.error && last?.role === "assistant" && last.followUps && last.followUps.length > 0 && (
           <div className="flex flex-wrap gap-2 pt-4">

@@ -347,6 +347,40 @@ export function reviewYear(ledger: Ledger, year: number, timeZone: string): Year
   };
 }
 
+const dayName = (year: number, day: number) => new Date(Date.UTC(year, 0, 1 + day)).toISOString().slice(0, 10);
+
+/** The recap in the few facts an answer needs. The picture of every day stays out. */
+export function yearFacts(y: YearReview) {
+  const p = y.pattern;
+  // When two months tie, the one that moved more money, as in the recap itself.
+  const worth = (m: number) => y.months[m].in + y.months[m].out;
+  const most = Math.max(...y.monthPayments);
+  const busiest = most > 0 ? y.monthPayments.flatMap((n, m) => (n === most ? [m] : [])).sort((a, b) => worth(b) - worth(a))[0] : null;
+  return {
+    year: y.year,
+    payments: y.payments,
+    active_days: y.activeDays,
+    received_usd: y.received,
+    sent_usd: y.sent,
+    personality: y.personality,
+    biggest_day: y.biggestDay && { date: dayName(y.year, y.biggestDay.day), in_usd: y.biggestDay.in, out_usd: y.biggestDay.out },
+    busiest_month: busiest === null ? null : { month: `${y.year}-${String(busiest + 1).padStart(2, "0")}`, payments: y.monthPayments[busiest] },
+    busiest_weekday: y.busiestWeekday === null ? null : { day: DAYS[y.busiestWeekday], payments: y.weekdays[y.busiestWeekday] },
+    favourite_token: y.tokens[0] ? { token: y.tokens[0].token, share_percent: Math.round(y.tokens[0].share * 100) } : null,
+    sent_most_to: y.top && { address: y.top.address, name: y.top.name, usd: y.top.usd, times: y.top.times },
+    network_fees_usd: y.fees.usd,
+    pattern: !p
+      ? null
+      : p.kind === "early_money"
+        ? { seen: "money arrives on the same days of the month", from_day: p.fromDay, to_day: p.toDay, share_percent: Math.round(p.share * 100), months: p.months }
+        : p.kind === "recurring"
+          ? { seen: "a payment that repeats", direction: p.direction, with: p.address, rhythm: p.rhythm, times: p.times, typical_usd: p.typicalUsd }
+          : p.kind === "pace"
+            ? { seen: "one half of the year was much busier", payments_january_to_june: p.before, payments_since_july: p.after }
+            : { seen: p.kind === "streak" ? "longest run of days in a row" : "longest quiet stretch", days: p.length, from: dayName(y.year, p.from) },
+  };
+}
+
 /** The first habit that clearly stands out. Every reason is a number from the payments given. */
 export function personalityOf(payments: Payment[], timeZone: string): { name: string; why: string } | null {
   const local = localClock(timeZone);

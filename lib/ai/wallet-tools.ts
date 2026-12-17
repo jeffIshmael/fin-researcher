@@ -3,7 +3,7 @@
 import type OpenAI from "openai";
 import type { Emit, Outcome } from "@/lib/ai/agent";
 import { errorMessage } from "@/lib/utils";
-import { findRecurring, monthlyHistory, summarizeFees } from "@/lib/wallet-data/insights";
+import { findRecurring, monthlyHistory, reviewYear, summarizeFees, yearFacts } from "@/lib/wallet-data/insights";
 import { loadLedger } from "@/lib/wallet-data/ledger";
 import { parsePeriod } from "@/lib/wallet-data/period";
 import { searchPayments, type PaymentQuery } from "@/lib/wallet-data/search";
@@ -40,6 +40,9 @@ export const WALLET_TOOLS = [
   define("find_recurring_payments", "Payments to or from the same person or app that repeat at a steady pace over the last year, with the next expected date.", {}),
   define("get_monthly_history", "Money in and out for each recent month, and what is typical for a month, in and out.", {
     months: { type: "integer", minimum: 2, maximum: 12, description: "Default 6" },
+  }),
+  define("get_year_review", "The Wrapped, recap or year in review of any wallet. The app shows the full story under the answer.", {
+    year: { type: "integer", minimum: 2020, maximum: 2100, description: "The current year when none was named" },
   }),
   define("prepare_statement", "Offers a downloadable statement of every payment in a period, as PDF or CSV.", {
     period,
@@ -133,6 +136,11 @@ export async function runWalletTool(name: string, args: Record<string, unknown>,
         const months = int(args.months, 2, 12, 6);
         const ledger = await loadLedger(address, Date.now() - (months + 1) * 31 * DAY);
         return { ok: true, data: { wallet_address: address, ...monthlyHistory(ledger, months), ...note(ledger.complete) } };
+      }
+      case "get_year_review": {
+        const year = int(args.year, 2020, new Date().getUTCFullYear(), new Date().getUTCFullYear());
+        const ledger = await loadLedger(address, Date.UTC(year, 0, 1) - DAY);
+        return { ok: true, data: { wallet_address: address, ...yearFacts(reviewYear(ledger, year, "UTC")), ...note(ledger.complete) } };
       }
       default:
         return { ok: false, error: `Unknown tool ${name}` };

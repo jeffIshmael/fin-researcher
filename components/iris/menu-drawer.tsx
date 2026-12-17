@@ -131,7 +131,7 @@ export function MenuDrawer({
           </div>
         )}
 
-          <div className="rounded-[22px] bg-surface px-4 pb-5 pt-4">
+          <div className="rounded-[20px] bg-surface px-4 pb-4 pt-3">
             <div className="flex items-center justify-between gap-3">
               <h2 className="type-headline text-text">AI balance</h2>
               <button
@@ -140,17 +140,17 @@ export function MenuDrawer({
                   onClose();
                   onAddFunds();
                 }}
-                className="h-11 shrink-0 rounded-full bg-accent px-4 type-small font-semibold text-on-accent"
+                className="h-10 shrink-0 rounded-full bg-accent px-4 type-small font-semibold text-on-accent"
               >
                 Add funds
               </button>
             </div>
             {/* On a row of its own, so a larger balance is never cut off. */}
-            <p className="mt-4 text-[40px] font-bold leading-[44px] tracking-tight tabular-nums text-text">
+            <p className="mt-2.5 text-[34px] font-bold leading-[38px] tracking-tight tabular-nums text-text">
               {balanceUsd === null ? "–" : formatMoney(balanceUsd, "USD", hideAmounts)}
             </p>
             {/* One sentence to a line, also on the narrowest phones. */}
-            <p className="mt-3 whitespace-nowrap text-[clamp(10px,3vw,11.5px)] leading-4 text-text-muted">
+            <p className="mt-2 whitespace-nowrap text-[clamp(10px,3vw,11.5px)] leading-4 text-text-muted">
               Every answer from Iris uses up this balance.
               <br />
               It&apos;s separate from your actual wallet balance.

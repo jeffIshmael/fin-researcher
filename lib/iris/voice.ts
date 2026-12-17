@@ -4,7 +4,7 @@ export const INTRO_BODY = "I help you understand your money. Ask me anything abo
 export const INTRO_PROMISE = "I can look, but I can never move your money.";
 
 /** Shows that Iris can look beyond the person's own wallet. She asks for the address after. */
-export const EXTERNAL_WALLET_QUESTION = "What's the monthly income of an external wallet?";
+export const EXTERNAL_WALLET_QUESTION = "What's the 2026 Wrapped of an external wallet?";
 
 /** Every question here is one Iris can really answer. */
 export function startersFor(token: string | undefined, pick: number): string[] {

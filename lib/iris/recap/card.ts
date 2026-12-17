@@ -1,12 +1,12 @@
 // What the public recap card says, packed into its own link. Nothing is stored, and there is never an address in it.
 import { busiestMonth } from "@/lib/iris/recap/eye";
-import { MONTHS, WEEKDAYS } from "@/lib/iris/recap/story";
+import { MONTHS, RECAP_YEAR, WEEKDAYS } from "@/lib/iris/recap/story";
 import { isRecord } from "@/lib/utils";
 import type { YearReview } from "@/lib/wallet-data/insights";
 
 const PEOPLE = ["The Night Owl", "The Sprinkler", "The Loyal One", "The Keeper", "The Connector", "The Steady Hand", ...WEEKDAYS.map((d) => `The ${d} Regular`)];
 const TOKENS = ["USDT", "USDC", "USDm", "USAT", "CELO"];
-export const CARD_YEAR = 2026;
+export const CARD_YEAR = RECAP_YEAR;
 
 export interface RecapCard {
   personality: string | null;
