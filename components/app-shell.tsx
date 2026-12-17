@@ -17,6 +17,7 @@ import {
   getOnboarded,
   getSavedLabels,
   getTheme,
+  getWasSignedIn,
   saveChatThread,
   savePersonLabel,
   setCachedScan,
@@ -24,16 +25,18 @@ import {
   setOnboarded,
   setStorageWallet,
   setTheme as persistTheme,
+  setWasSignedIn,
 } from "@/lib/iris/storage";
-import { SplashScreen } from "@/components/iris/splash-screen";
+import { isMiniPay } from "@/lib/iris/minipay";
+import { ChatFrame, OPENING_SCRIPT } from "@/components/opening";
+import { AuthScreen, SigningOut } from "@/components/iris/auth-screen";
+import { FirstScan } from "@/components/onboarding/first-scan";
+import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
 import { useIrisAuth } from "@/components/iris/privy-provider";
 import { ChatScreen } from "@/components/chat/chat-screen";
 import { MenuDrawer } from "@/components/iris/menu-drawer";
 
 // Loaded when first needed, so the chat opens fast on slow networks.
-const OnboardingFlow = dynamic(() => import("@/components/onboarding/onboarding-flow").then((m) => m.OnboardingFlow), { ssr: false });
-const FirstScan = dynamic(() => import("@/components/onboarding/first-scan").then((m) => m.FirstScan), { ssr: false });
-const AuthScreen = dynamic(() => import("@/components/iris/auth-screen").then((m) => m.AuthScreen), { ssr: false });
 const WrappedViewer = dynamic(() => import("@/components/iris/wrapped-viewer").then((m) => m.WrappedViewer), { ssr: false });
 const AddFundsSheet = dynamic(() => import("@/components/iris/sheets/add-funds-sheet").then((m) => m.AddFundsSheet), { ssr: false });
 const ExplainSheet = dynamic(() => import("@/components/iris/sheets/explain-sheet").then((m) => m.ExplainSheet), { ssr: false });
@@ -58,8 +61,9 @@ const RESCAN_AFTER_MS = 6 * 60 * 60 * 1000;
 export function AppShell() {
   const auth = useIrisAuth();
   const [hydrated, setHydrated] = useState(false);
-  const [splashDone, setSplashDone] = useState(false);
-  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [wasSignedIn, setWasSignedInHere] = useState(false);
+  const [fromGoogle, setFromGoogle] = useState(false);
   const [hideAmounts, setHideAmounts] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
@@ -70,11 +74,18 @@ export function AppShell() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTheme(saved);
     setShowOnboarding(!getOnboarded());
+    setWasSignedInHere(getWasSignedIn() || isMiniPay());
+    setFromGoogle(window.location.search.includes("privy_oauth_code"));
     setHideAmounts(getHideAmounts());
     setHydrated(true);
   }, []);
 
-  const onSplashDone = useCallback(() => setSplashDone(true), []);
+  // Remembered for the next visit.
+  const signedOut = auth.ready && !auth.authenticated && !auth.settingUp && !auth.returning;
+  useEffect(() => {
+    if (auth.authenticated) setWasSignedIn(true);
+    else if (signedOut) setWasSignedIn(false);
+  }, [auth.authenticated, signedOut]);
 
   function toggleHideAmounts() {
     persistHideAmounts(!hideAmounts);
@@ -88,40 +99,58 @@ export function AppShell() {
     setTheme(next);
   }
 
-  let screen;
-  if (!splashDone) screen = <SplashScreen ready={hydrated && auth.ready} onDone={onSplashDone} />;
-  else if (showOnboarding) {
-    screen = (
-      <OnboardingFlow
-        onDone={() => {
-          setOnboarded();
-          setShowOnboarding(false);
-        }}
-      />
-    );
-  } else if (!auth.authenticated) {
-    screen = <AuthScreen {...auth} />;
-  } else {
-    // Keyed by wallet: switching wallets starts clean with that wallet's own balance, names and chats.
-    screen = (
-      <SignedIn
-        key={auth.walletAddress.toLowerCase()}
-        walletAddress={auth.walletAddress}
-        inMiniPay={auth.environment === "minipay"}
-        getProvider={auth.getProvider}
-        onSignOut={auth.environment === "browser" ? () => void auth.logout() : undefined}
-        hideAmounts={hideAmounts}
-        onToggleHideAmounts={toggleHideAmounts}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
-    );
-  }
+  const intro = (
+    <OnboardingFlow
+      onDone={() => {
+        setOnboarded();
+        setShowOnboarding(false);
+      }}
+    />
+  );
+
+  let view: "first" | "in" | "auth" | "leaving" | "app";
+  if (showOnboarding) view = "first";
+  else if (auth.leaving) view = "leaving";
+  else if (auth.ready) view = auth.authenticated ? "app" : "auth";
+  // Sign-in has not loaded yet, so go by last time. MiniPay never shows the sign-in page.
+  else view = fromGoogle || (auth.environment !== "minipay" && !wasSignedIn) ? "auth" : "in";
+
+  const signInPage = (returning: boolean) => <AuthScreen {...auth} environment={auth.environment === "minipay" ? "minipay" : "browser"} returning={returning} />;
 
   return (
     <main className="flex min-h-dvh w-full justify-center bg-bg">
       <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-bg min-[431px]:border-x min-[431px]:border-border">
-        {screen}
+        {!hydrated ? (
+          // In the page as it is sent. The script picks one, so the first page is there before the app has loaded.
+          <>
+            <script dangerouslySetInnerHTML={{ __html: OPENING_SCRIPT }} />
+            <div key="first" className="open-first h-full">{intro}</div>
+            <div key="in" className="open-in h-full"><ChatFrame /></div>
+            <div key="auth" className="open-out h-full">{signInPage(false)}</div>
+            <div key="back" className="open-back h-full">{signInPage(true)}</div>
+          </>
+        ) : (
+          <>
+            {view === "first" && <div key="first" className="h-full">{intro}</div>}
+            {view === "in" && <div key="in" className="h-full"><ChatFrame showNetwork={auth.environment === "browser"} /></div>}
+            {view === "auth" && <div key="auth" className="h-full">{signInPage(auth.returning || (fromGoogle && !auth.ready))}</div>}
+            {view === "leaving" && <SigningOut />}
+            {view === "app" && (
+              // Keyed by wallet: switching wallets starts clean with that wallet's own balance, names and chats.
+              <SignedIn
+                key={auth.walletAddress.toLowerCase()}
+                walletAddress={auth.walletAddress}
+                inMiniPay={auth.environment === "minipay"}
+                getProvider={auth.getProvider}
+                onSignOut={auth.environment === "browser" ? () => void auth.logout() : undefined}
+                hideAmounts={hideAmounts}
+                onToggleHideAmounts={toggleHideAmounts}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+              />
+            )}
+          </>
+        )}
       </div>
     </main>
   );
@@ -146,7 +175,7 @@ function SignedIn({
   theme: "dark" | "light";
   onToggleTheme: () => void;
 }) {
-  // This only ever renders in the browser, after the splash, so storage is safe to read here.
+  // This only ever renders in the browser, after sign-in, so storage is safe to read here.
   const [saved] = useState(() => {
     setStorageWallet(walletAddress);
     return { scan: getCachedScan(), labels: getSavedLabels() };

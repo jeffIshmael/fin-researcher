@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { detectMiniPay, getInjectedWallet, getMiniPayAddress } from "@/lib/iris/minipay";
 import type { WalletProvider } from "@/lib/iris/pay";
 import { setApp } from "@/lib/iris/session";
@@ -28,6 +28,8 @@ export interface IrisAuthContextValue {
   /** Makes the wallet by hand, for when Privy signed someone in but did not finish making it. */
   createWallet: () => Promise<void>;
   logout: () => Promise<void>;
+  /** Logging out takes a moment. */
+  leaving: boolean;
 }
 
 export interface PrivyState {
@@ -40,7 +42,11 @@ export interface PrivyState {
   getProvider: () => Promise<WalletProvider | null>;
   createWallet: () => Promise<void>;
   logout: () => Promise<void>;
+  leaving: boolean;
 }
+
+/** How long a tap on a sign-in button waits for Privy to load. */
+const PRIVY_WAIT_MS = 15_000;
 
 const NOT_READY: SignInActions = {
   withWallet: () => {},
@@ -63,6 +69,7 @@ const IrisAuthContext = createContext<IrisAuthContextValue>({
   reconnect: () => {},
   createWallet: async () => {},
   logout: async () => {},
+  leaving: false,
 });
 
 // Loaded only in ordinary browsers, so MiniPay users never download Privy.
@@ -74,6 +81,30 @@ export function IrisAuthProvider({ children }: { children: ReactNode }) {
   const [environment, setEnvironment] = useState<IrisAuthContextValue["environment"]>("checking");
   const [miniPay, setMiniPay] = useState({ ready: false, address: "" });
   const [privy, setPrivy] = useState<PrivyState | null>(null);
+
+  // The sign-in page shows before Privy has loaded. A tap made in that moment is kept, and happens once it can.
+  const live = useRef<SignInActions | null>(null);
+  const waiting = useRef<((s: SignInActions) => void)[]>([]);
+  const onPrivy = useCallback((s: PrivyState) => {
+    setPrivy(s);
+    live.current = s.ready ? s.signIn : null;
+    if (s.ready) waiting.current.splice(0).forEach((go) => go(s.signIn));
+  }, []);
+  const [signIn] = useState<SignInActions>(() => {
+    const actions = () =>
+      live.current
+        ? Promise.resolve(live.current)
+        : new Promise<SignInActions>((go, fail) => {
+            waiting.current.push(go);
+            setTimeout(() => fail(new Error("Privy did not load in time.")), PRIVY_WAIT_MS);
+          });
+    return {
+      withWallet: () => void actions().then((s) => s.withWallet(), () => {}),
+      withGoogle: async () => (await actions()).withGoogle(),
+      sendEmailCode: async (email) => (await actions()).sendEmailCode(email),
+      confirmEmailCode: async (code) => (await actions()).confirmEmailCode(code),
+    };
+  });
 
   const connectMiniPay = useCallback(async () => {
     try {
@@ -122,6 +153,7 @@ export function IrisAuthProvider({ children }: { children: ReactNode }) {
         reconnect: () => void connectMiniPay(),
         createWallet: async () => {},
         logout: async () => {},
+        leaving: false,
       };
     }
     const configured = Boolean(PRIVY_APP_ID);
@@ -135,18 +167,19 @@ export function IrisAuthProvider({ children }: { children: ReactNode }) {
       walletAddress: privy?.walletAddress ?? "",
       returning: privy?.returning ?? false,
       problem: privy?.problem ?? null,
-      signIn: privy?.signIn ?? NOT_READY,
+      signIn,
       getProvider: privy?.getProvider ?? (async () => null),
       reconnect: () => {},
       createWallet: privy?.createWallet ?? (async () => {}),
       logout: privy?.logout ?? (async () => {}),
+      leaving: privy?.leaving ?? false,
     };
-  }, [environment, miniPay, privy, connectMiniPay]);
+  }, [environment, miniPay, privy, connectMiniPay, signIn]);
 
   return (
     <IrisAuthContext.Provider value={value}>
       {children}
-      {environment === "browser" && PRIVY_APP_ID && <PrivyBridge appId={PRIVY_APP_ID} onState={setPrivy} />}
+      {environment === "browser" && PRIVY_APP_ID && <PrivyBridge appId={PRIVY_APP_ID} onState={onPrivy} />}
     </IrisAuthContext.Provider>
   );
 }

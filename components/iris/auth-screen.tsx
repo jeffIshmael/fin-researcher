@@ -7,8 +7,8 @@ import { signInProblem, type SignInActions } from "@/lib/iris/sign-in";
 import { IconMail, IconWallet } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
 
-/** Making a wallet normally takes a couple of seconds. After this, offer a way forward. */
-const STUCK_AFTER_MS = 10_000;
+/** Making a wallet normally takes a couple of seconds, and it is tried again by itself. After this, offer a way forward. */
+const STUCK_AFTER_MS = 25_000;
 
 function Frame({ eye, title, body, children }: { eye: "idle" | "thinking"; title: string; body: string; children?: ReactNode }) {
   return (
@@ -25,6 +25,10 @@ function Frame({ eye, title, body, children }: { eye: "idle" | "thinking"; title
 
 const MAIN = "flex h-14 shrink-0 w-full items-center justify-center gap-3 rounded-full bg-accent type-body font-semibold text-on-accent disabled:opacity-60";
 const OTHER = "flex h-14 shrink-0 w-full items-center justify-center gap-3 rounded-full border border-border bg-surface type-body font-semibold text-text disabled:opacity-60";
+
+export function SigningOut() {
+  return <Frame eye="idle" title="Signing you out." body="See you soon." />;
+}
 
 function SettingUp({ onCreateWallet, onSignOut }: { onCreateWallet: () => Promise<void>; onSignOut: () => Promise<void> }) {
   const [stuck, setStuck] = useState(false);
@@ -292,7 +296,7 @@ export function AuthScreen({
   logout,
 }: Pick<IrisAuthContextValue, "environment" | "configured" | "settingUp" | "returning" | "problem" | "signIn" | "reconnect" | "createWallet" | "logout">) {
   if (settingUp) return <SettingUp onCreateWallet={createWallet} onSignOut={logout} />;
-  if (returning) return <Frame eye="thinking" title="Signing you in" body="Back from Google. This only takes a moment." />;
+  if (returning) return <Frame eye="thinking" title="Signing you in." body="This only takes a moment." />;
 
   if (environment === "minipay") {
     return (

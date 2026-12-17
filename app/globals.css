@@ -255,6 +255,11 @@ select:focus-visible {
 @keyframes reveal-shut { from { clip-path: ellipse(50% 50% at 50% 50%); } to { clip-path: ellipse(50% 1.5% at 50% 50%); } }
 @keyframes reveal-open { from { clip-path: ellipse(50% 1.5% at 50% 50%); } to { clip-path: ellipse(50% 50% at 50% 50%); } }
 
+/* The first page, chosen by the small script in the page itself before anything is drawn */
+.open-in, .open-out, .open-back { display: none; }
+html[data-open] .open-first { display: none; }
+html[data-open="in"] .open-in, html[data-open="out"] .open-out, html[data-open="back"] .open-back { display: block; }
+
 /* Streaming caret */
 @keyframes caret-blink {
   0%, 49% { opacity: 1; }

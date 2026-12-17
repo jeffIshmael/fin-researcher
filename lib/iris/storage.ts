@@ -41,6 +41,7 @@ const KEYS = {
   scan: "iris_scan",
   displayName: "iris_display_name",
   theme: "iris_theme",
+  signedIn: "iris_signed_in",
 } as const;
 
 // Names, chats and scans belong to one wallet, so switching wallets never shows someone else's.
@@ -56,6 +57,21 @@ export function getTheme(): "dark" | "light" {
 
 export function setTheme(theme: "dark" | "light"): void {
   writeRaw(KEYS.theme, theme);
+}
+
+/** Whether this browser was signed in last time, so the right page can show before the sign-in service has loaded. */
+export function getWasSignedIn(): boolean {
+  const saved = readRaw(KEYS.signedIn);
+  if (saved !== null) return saved === "1";
+  // From before this was remembered: someone whose wallet was read here was signed in.
+  try {
+    return Object.keys(localStorage).some((k) => k.startsWith(KEYS.scan));
+  } catch {
+    return false;
+  }
+}
+export function setWasSignedIn(yes: boolean): void {
+  writeRaw(KEYS.signedIn, yes ? "1" : "0");
 }
 
 export function getOnboarded(): boolean {
