@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { askAgent, usesAgent } from "@/lib/onfra/agent";
+import { isWholeReview } from "@/lib/iris/recap/card";
 import { errorMessage, isRecord, validZone } from "@/lib/utils";
 import { reviewYear } from "@/lib/wallet-data/insights";
 import { loadLedger } from "@/lib/wallet-data/ledger";
@@ -16,7 +17,9 @@ export async function POST(req: Request) {
     if (usesAgent()) {
       const res = await askAgent("wrapped", { walletAddress: wallet, year: YEAR, timeZone: validZone(isRecord(raw) ? raw.timeZone : "UTC") });
       if (!res.ok) throw new Error(`The agent answered ${res.status}`);
-      return new Response(res.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      const review: unknown = await res.json();
+      if (isWholeReview(review)) return NextResponse.json(review, { headers: { "cache-control": "no-store" } });
+      // An agent from before this recap leaves parts out. Iris can work the year out by herself.
     }
     // A day early, so the first hours of the year are there in every time zone.
     const ledger = await loadLedger(wallet, Date.UTC(YEAR, 0, 1) - 86_400_000);

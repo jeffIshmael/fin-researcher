@@ -1,183 +1,98 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { cardOf, isWholeReview, packCard } from "@/lib/iris/recap/card";
+import { LOOK } from "@/lib/iris/recap/eye";
+import { momentImage } from "@/lib/iris/recap/moment-image";
+import { dateOf, momentsOf, type Moment } from "@/lib/iris/recap/story";
 import type { YearReview } from "@/lib/wallet-data/insights";
-import { formatFee, formatMoney, resolvePersonLabel } from "@/lib/iris/adapter";
-import { shareOrSave } from "@/lib/iris/share-file";
-import { renderWrappedSharePng, shareFacts } from "@/lib/iris/share-card";
 import { IconClose } from "@/components/iris/icons";
-import { IrisChart } from "@/components/iris/iris-chart";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
-import { BarChartCard } from "@/components/iris/blocks/message-blocks";
+import { SharePanel } from "@/components/iris/recap/share-panel";
+import { YearEye } from "@/components/iris/recap/year-eye";
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const SLIDE_MS = 7000;
+const recapLink = (y: YearReview, amounts: boolean) => `${window.location.origin}/2026/${packCard(cardOf(y, amounts))}`;
+const captionFor = (line: string) => `${line} See your year on Celo with Iris:`;
 
-const longDate = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
-const times = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** One moment, ready to send. */
+function ShareMoment({ review, moment, onClose, onToast }: { review: YearReview; moment: Moment; onClose: () => void; onToast: (msg: string) => void }) {
+  const [amounts, setAmounts] = useState(false);
+  const [made, setMade] = useState<{ line: string; picture: Blob | null } | null>(null);
+  const mine = moment.mine!;
+  const line = mine(amounts);
 
-interface Slide {
-  id: string;
-  art?: ReactNode;
-  title: string;
-  body?: string;
-  action?: ReactNode;
-}
+  useEffect(() => {
+    let gone = false;
+    void momentImage(review, moment.id, line).then((picture) => !gone && setMade({ line, picture }));
+    return () => {
+      gone = true;
+    };
+  }, [review, moment.id, line]);
 
-/** Only says what the year's payments show. A slide with nothing to say is left out. */
-function buildSlides(y: YearReview, labels: Record<string, string>, hide: boolean, onNamePerson: (a: string) => void): Slide[] {
-  const usd = (n: number) => formatMoney(n, "USD", hide);
-  const slides: Slide[] = [
-    {
-      id: "open",
-      art: <IrisGlyph size={184} state="wake" />,
-      title: `Your ${y.year}, seen.`,
-      body: `${times(y.payments, "payment")} on ${times(y.activeDays, "different day")}. Here's what they say about you.`,
-    },
-  ];
-
-  if (y.received + y.sent > 0) {
-    const net = y.received - y.sent;
-    slides.push({
-      id: "flow",
-      art: hide ? (
-        <IrisChart parts={[]} center="••••" caption="hidden" label="Amounts hidden" />
-      ) : (
-        <IrisChart
-          parts={[
-            { share: y.received / (y.received + y.sent), color: "var(--in)" },
-            { share: y.sent / (y.received + y.sent), color: "var(--out)" },
-          ]}
-          center={formatMoney(net)}
-          caption={net >= 0 ? "more in" : "more out"}
-          label={`${formatMoney(y.received)} in, ${formatMoney(y.sent)} out`}
-        />
-      ),
-      title: `${usd(y.received)} came in. ${usd(y.sent)} went out.`,
-      body:
-        net >= 0
-          ? `${usd(net)} more came in than went out.`
-          : `You sent ${usd(net)} more than you received, so some of it was already yours.`,
-    });
-  }
-
-  if (y.top) {
-    const t = y.top;
-    const named = Boolean(labels[t.address.toLowerCase()] || t.name);
-    const name = resolvePersonLabel(t.address, t.name ?? undefined, labels);
-    slides.push({
-      id: "person",
-      art: <IrisChart parts={[{ share: t.share, color: "var(--accent)" }]} center={`${Math.round(t.share * 100)}%`} caption="of what you sent" label={`${Math.round(t.share * 100)}% of what you sent`} />,
-      title: named ? `${name} was your number one.` : `One ${t.isApp ? "app" : "person"} was your number one.`,
-      body: `You sent ${t.isApp ? "it" : "them"} ${usd(t.usd)} in ${times(t.times, "payment")}.${
-        named ? "" : ` Not sure who? The last one was ${usd(t.lastUsd)} on ${longDate(t.lastAt)}.`
-      }`,
-      action:
-        !named && !t.isApp ? (
-          <button type="button" onClick={() => onNamePerson(t.address)} className="h-12 rounded-full border border-border px-5 type-body text-text">
-            I know who that is
-          </button>
-        ) : undefined,
-    });
-  }
-
-  if (y.fees.transactions > 0) {
-    const pct = y.fees.percentOfSent;
-    slides.push({
-      id: "fees",
-      art: (
-        <IrisChart
-          parts={[{ share: 1, color: "var(--tint-fees)" }]}
-          ticks={Math.min(120, Math.max(12, y.fees.transactions))}
-          center={formatFee(y.fees.usd, hide)}
-          caption="in fees"
-          label="Network fees this year"
-        />
-      ),
-      title: `${times(y.fees.transactions, "transaction")} cost you ${formatFee(y.fees.usd, hide)} in network fees.`,
-      body: pct === null ? undefined : `That's ${pct < 0.01 ? "less than 0.01%" : `${pct}%`} of everything you sent.`,
-    });
-  }
-
-  if (y.biggest && y.payments >= 3) {
-    const b = y.biggest;
-    slides.push({
-      id: "biggest",
-      title: `Your biggest moment: ${usd(b.usd)} on ${longDate(b.at)}.`,
-      body: `It went to ${resolvePersonLabel(b.address, b.name ?? undefined, labels)}. Worth it?`,
-      art: <p className="text-[72px] font-bold leading-none tracking-tight text-out tabular-nums">{hide ? "••••" : `$${Math.round(b.usd).toLocaleString("en-US")}`}</p>,
-    });
-  }
-
-  if (y.busiestMonth !== null && y.months.filter((m) => m.in + m.out > 0).length >= 3) {
-    slides.push({
-      id: "months",
-      art: (
-        <div className="w-full">
-          <BarChartCard
-            title="Money moved each month"
-            hideAmounts={hide}
-            bars={y.months.map((m, i) => ({ label: MONTHS[i][0], value: m.in + m.out, highlight: i === y.busiestMonth }))}
-          />
-        </div>
-      ),
-      title: `${MONTHS[y.busiestMonth]} was the big one.`,
-      body: `${usd(y.months[y.busiestMonth].in)} in and ${usd(y.months[y.busiestMonth].out)} out, more than any other month.`,
-    });
-  }
-
-  if (y.busiestWeekday !== null && y.payments >= 10) {
-    slides.push({
-      id: "weekday",
-      art: (
-        <div className="w-full">
-          <BarChartCard
-            title="Payments by day"
-            money={false}
-            bars={y.weekdays.map((v, i) => ({ label: WEEKDAYS[i].slice(0, 3), value: v, highlight: i === y.busiestWeekday }))}
-          />
-        </div>
-      ),
-      title: `${WEEKDAYS[y.busiestWeekday]} is when your money moves.`,
-      body: y.lateNight >= 3 ? `And ${times(y.lateNight, "payment")} happened after midnight. Go to sleep.` : undefined,
-    });
-  }
-
-  if (y.tiny >= 5) {
-    slides.push({
-      id: "tiny",
-      art: <p className="text-[96px] font-bold leading-none tracking-tight text-accent tabular-nums">{y.tiny}</p>,
-      title: `${y.tiny} payments were under a dollar.`,
-      body: `Together they came to ${usd(y.tinyUsd)}. Small things add up.`,
-    });
-  }
-
-  if (y.personality) {
-    slides.push({
-      id: "personality",
-      art: <IrisGlyph size={184} state="happy" />,
-      title: `You're ${y.personality.name}.`,
-      body: y.personality.why,
-    });
-  }
-  return slides;
-}
-
-function Toggle({ label, on, onToggle }: { label: string; on: boolean; onToggle: () => void }) {
   return (
-    <div className="flex min-h-12 items-center justify-between">
-      <span className="type-body text-text">{label}</span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        onClick={onToggle}
-        className={`h-8 w-14 rounded-full border p-[3px] transition-colors ${on ? "border-accent bg-accent" : "border-border bg-bg"}`}
-      >
-        <span className={`block h-6 w-6 rounded-full transition-transform ${on ? "translate-x-6 bg-on-accent" : "bg-text-muted"}`} />
-      </button>
+    <div className="iris-sheet-in absolute inset-0 z-10 flex flex-col overflow-y-auto bg-bg px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(6px,env(safe-area-inset-top))]" role="dialog" aria-modal="true" aria-label="Share this">
+      <div className="-mr-3 flex h-12 shrink-0 items-center justify-between">
+        <h2 className="type-headline text-text">Share this</h2>
+        <button type="button" onClick={onClose} aria-label="Back to your recap" className="flex h-11 w-11 items-center justify-center rounded-full text-text">
+          <IconClose />
+        </button>
+      </div>
+      <SharePanel
+        key={line}
+        picture={made?.line === line ? made.picture : null}
+        fileName={`my-2026-${moment.id}.png`}
+        caption={captionFor(line)}
+        link={recapLink(review, false)}
+        amounts={amounts}
+        onAmounts={mine(true) !== mine(false) ? setAmounts : undefined}
+        onToast={onToast}
+      />
+    </div>
+  );
+}
+
+/** The last page: who they were this year, and the card that says so. */
+function Ending({ review, onToast }: { review: YearReview; onToast: (msg: string) => void }) {
+  const [amounts, setAmounts] = useState(false);
+  const [made, setMade] = useState<{ link: string; picture: Blob } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const link = recapLink(review, amounts);
+  const who = review.personality;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${link}/card`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        setMade({ link, picture: await res.blob() });
+      })
+      .catch(() => !controller.signal.aborted && setFailed(true));
+    return () => controller.abort();
+  }, [link]);
+
+  const through = review.days.findLastIndex((d) => d[2] > 0);
+  return (
+    <div className="iris-block-enter relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <p className="type-body text-text-muted">That was your {review.year}.</p>
+      <h1 className="type-title mt-0.5 text-text">{who ? `You're ${who.name}.` : "And you're just getting started."}</h1>
+      {who && <p className="type-small mt-1 text-text-muted">{who.why}</p>}
+      <div className="mt-3 flex flex-1 flex-col">
+        <SharePanel
+          picture={made?.link === link ? made.picture : null}
+          fileName="my-2026-with-iris.png"
+          caption={captionFor(who ? `In ${review.year} I was ${who.name}.` : `My ${review.year} in money.`)}
+          link={link}
+          saveUrl={`${link}/card?save`}
+          amounts={amounts}
+          onAmounts={setAmounts}
+          onToast={onToast}
+        />
+      </div>
+      {failed && <p className="pt-3 text-center type-caption text-text-muted">I couldn&apos;t make the picture just now. The link still works.</p>}
+      <p className="pt-4 text-center type-caption text-text-muted">
+        {review.complete ? `Counted up to ${dateOf(review.year, through)}.` : "This wallet is very busy, so I used its most recent payments."} Swaps and moves between your own tokens are left out.
+        {review.usesCelo && " CELO is counted at today's price."}
+      </p>
     </div>
   );
 }
@@ -202,8 +117,7 @@ export function WrappedViewer({
   const [attempt, setAttempt] = useState(0);
   const [index, setIndex] = useState(0);
   const [held, setHeld] = useState(false);
-  const [shareAmounts, setShareAmounts] = useState(false);
-  const [shareName, setShareName] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const press = useRef(0);
 
   useEffect(() => {
@@ -215,8 +129,9 @@ export function WrappedViewer({
       signal: controller.signal,
     })
       .then(async (res) => {
-        if (!res.ok) throw new Error();
-        setReview((await res.json()) as YearReview);
+        const body: unknown = await res.json();
+        if (!res.ok || !isWholeReview(body)) throw new Error();
+        setReview(body);
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
@@ -224,55 +139,45 @@ export function WrappedViewer({
     return () => controller.abort();
   }, [walletAddress, attempt]);
 
-  const slides = useMemo(
-    () => (review && review.payments > 0 ? buildSlides(review, labels, hideAmounts, onNamePerson) : []),
-    [review, labels, hideAmounts, onNamePerson],
-  );
-  const count = slides.length + 1;
-  const sharing = slides.length > 0 && index === slides.length;
-  const slide = slides[index];
-
-  useEffect(() => {
-    // Waits on the share page, while a finger is down, and where there is something to answer.
-    if (!slide || held || slide.action) return;
-    const t = setTimeout(() => setIndex((i) => Math.min(count - 1, i + 1)), SLIDE_MS);
-    return () => clearTimeout(t);
-  }, [slide, held, count]);
+  const moments = useMemo(() => (review && review.payments > 0 ? momentsOf(review, labels) : []), [review, labels]);
+  const count = moments.length + 1;
+  const moment = moments[index] as Moment | undefined;
+  const ending = moments.length > 0 && !moment;
+  const look = LOOK[moment?.id ?? "end"];
+  const words = moment?.say(!hideAmounts);
+  const next = () => setIndex((i) => Math.min(count - 1, i + 1));
+  const back = () => setIndex((i) => Math.max(0, i - 1));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "Escape") {
+        if (sharing) setSharing(false);
+        else onClose();
+      }
+      if (sharing) return;
       if (e.key === "ArrowRight") setIndex((i) => Math.min(count - 1, i + 1));
       if (e.key === "ArrowLeft") setIndex((i) => Math.max(0, i - 1));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, count]);
-
-  const topName = review?.top ? (labels[review.top.address.toLowerCase()] ?? review.top.name) : null;
-
-  async function share() {
-    if (!review) return;
-    const blob = await renderWrappedSharePng(review, { showAmounts: shareAmounts, name: shareName ? topName : null });
-    if (!blob) return onToast("Couldn't make the picture. Try again.");
-    const file = new File([blob], `iris-${review.year}-wrapped.png`, { type: "image/png" });
-    const result = await shareOrSave(file);
-    if (result === "saved") onToast("Picture saved");
-    if (result === "impossible") onToast("MiniPay can't save pictures. Take a screenshot instead.");
-  }
+  }, [onClose, count, sharing]);
 
   const message = failed
     ? { eye: "idle" as const, title: "I couldn't look back just now.", body: "The public records didn't answer. Try again in a moment." }
-    : review && slides.length === 0
+    : review && moments.length === 0
       ? { eye: "idle" as const, title: "2026 was quiet here.", body: "I couldn't find any payments this year. Come back once this wallet has a story." }
-      : { eye: "thinking" as const, title: "Looking back at your 2026", body: "Reading every payment since January." };
+      : { eye: "thinking" as const, title: "Opening your 2026", body: "I'm reading every payment since January." };
+  const atTop = moment?.id === "fees";
+  const pill = "h-11 rounded-full border border-current px-5 type-small font-semibold";
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="2026 Wrapped"
-      className="iris-block-enter absolute inset-0 z-40 flex select-none flex-col bg-bg px-6 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(10px,env(safe-area-inset-top))]"
+      className="iris-story iris-block-enter absolute inset-0 z-40 select-none overflow-hidden"
+      style={{ background: look.bg, color: look.ink } as CSSProperties}
       onPointerDown={() => {
         press.current = Date.now();
         setHeld(true);
@@ -282,89 +187,86 @@ export function WrappedViewer({
       onPointerLeave={() => setHeld(false)}
       onClick={(e) => {
         // A long press only pauses. Buttons do their own thing.
-        if (!slide || (e.target as HTMLElement).closest("button") || Date.now() - press.current > 350) return;
+        if (!moment || sharing || (e.target as HTMLElement).closest("button") || Date.now() - press.current > 350) return;
         const box = e.currentTarget.getBoundingClientRect();
-        const back = (e.clientX - box.left) / box.width < 0.3;
-        setIndex((i) => (back ? Math.max(0, i - 1) : Math.min(count - 1, i + 1)));
+        if ((e.clientX - box.left) / box.width < 0.3) back();
+        else next();
       }}
     >
-      <div className="-mr-3 flex h-11 shrink-0 items-center gap-3">
-        <div className="flex flex-1 gap-1" aria-hidden>
-          {slides.length > 0 &&
-            Array.from({ length: count }, (_, i) => (
-              <span key={i} className={`h-[3px] flex-1 rounded-full transition-colors ${i <= index ? "bg-accent" : "bg-border"}`} />
-            ))}
-        </div>
-        <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-text">
-          <IconClose />
-        </button>
-      </div>
+      {review && moments.length > 0 && <YearEye review={review} moment={moment?.id ?? "end"} />}
 
-      {slides.length === 0 && (
-        <div className="flex flex-1 flex-col" role="status">
-          <div className="flex flex-1 items-center">
-            <IrisGlyph size={168} state={message.eye} ariaLabel="Iris" />
-          </div>
-          <h1 className="type-display text-text">{message.title}</h1>
-          <p className="type-body mb-8 mt-2 text-text-muted">{message.body}</p>
-          {failed && (
-            <button
-              type="button"
-              onClick={() => {
-                setFailed(false);
-                setAttempt((n) => n + 1);
-              }}
-              className="h-14 w-full rounded-full bg-accent type-body font-semibold text-on-accent"
-            >
-              Try again
-            </button>
-          )}
-        </div>
-      )}
-
-      {slide && (
-        <div key={slide.id} className="iris-block-enter flex min-h-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1 items-center">{slide.art}</div>
-          <h1 className="iris-finding text-text">{slide.title}</h1>
-          {slide.body && <p className="type-body mt-3 text-text-muted">{slide.body}</p>}
-          <div className="flex min-h-20 items-center">{slide.action}</div>
-        </div>
-      )}
-
-      {sharing && review && (
-        <div className="iris-block-enter flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <h1 className="type-display mt-2 text-text">That&apos;s a wrap.</h1>
-          <div className="mt-4 rounded-[24px] bg-accent p-5 text-on-accent">
-            <div className="flex items-center gap-3">
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-on-accent">
-                <IrisGlyph size={36} state="happy" />
-              </span>
-              <p className="type-small">My 2026 with Iris</p>
-            </div>
-            <p className="mt-3 text-[28px] font-bold leading-[32px] tracking-tight">{review.personality?.name ?? "Just getting started"}</p>
-            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
-              {shareFacts(review, { showAmounts: shareAmounts, name: shareName ? topName : null }).map(([k, v]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="type-caption">{k}</dt>
-                  <dd className="truncate type-headline font-bold tabular-nums">{v}</dd>
-                </div>
+      <div className="relative flex h-full flex-col px-6 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(10px,env(safe-area-inset-top))]">
+        <div className="-mr-3 flex h-11 shrink-0 items-center gap-3">
+          <div className="flex flex-1 gap-1" aria-hidden>
+            {moments.length > 0 &&
+              Array.from({ length: count }, (_, i) => (
+                <span key={i} className="iris-bar-track h-[3px] flex-1 overflow-hidden rounded-full">
+                  {i < index || (i === index && ending) ? (
+                    <span className="block h-full w-full bg-current" />
+                  ) : i === index ? (
+                    // The bar is the clock: when it is full, the story moves on. It waits while a finger is down or something needs an answer.
+                    <span key={index} className="iris-story-clock block h-full w-full bg-current" style={{ animationPlayState: held || sharing || moment?.unnamed ? "paused" : "running" }} onAnimationEnd={next} />
+                  ) : null}
+                </span>
               ))}
-            </dl>
           </div>
-          <div className="mt-3">
-            <Toggle label="Show my amounts" on={shareAmounts} onToggle={() => setShareAmounts(!shareAmounts)} />
-            {topName && <Toggle label="Show my number one's name" on={shareName} onToggle={() => setShareName(!shareName)} />}
-          </div>
-          <div className="mt-auto pt-3">
-            <button type="button" onClick={() => void share()} className="h-14 w-full rounded-full bg-accent type-body font-semibold text-on-accent">
-              Share my 2026
-            </button>
-            {!review.complete && (
-              <p className="pt-3 text-center type-caption text-text-muted">This wallet is very busy, so I used your most recent payments.</p>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
+            <IconClose />
+          </button>
+        </div>
+
+        {moments.length === 0 && (
+          <div className="flex flex-1 flex-col" role="status">
+            <div className="flex flex-1 items-center">
+              <IrisGlyph size={168} state={message.eye} ariaLabel="Iris" />
+            </div>
+            <h1 className="type-display">{message.title}</h1>
+            <p className="type-body mb-8 mt-2 text-text-muted">{message.body}</p>
+            {failed && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFailed(false);
+                  setAttempt((n) => n + 1);
+                }}
+                className="h-14 w-full rounded-full bg-accent type-body font-semibold text-on-accent"
+              >
+                Try again
+              </button>
             )}
           </div>
-        </div>
-      )}
+        )}
+
+        {moment && words && (
+          <div key={moment.id} className={`flex min-h-0 flex-1 flex-col ${atTop ? "pt-5" : "justify-end"}`}>
+            {moment.lead && <p className="iris-line-in type-body mb-1.5 opacity-80">{moment.lead}</p>}
+            <h1 className="iris-line-in text-balance text-[32px] font-extrabold leading-[35px] tracking-[-0.02em]" style={{ animationDelay: "180ms" }}>
+              {words.title}
+            </h1>
+            {words.body && (
+              <p className="iris-line-in type-body mt-3 opacity-85" style={{ animationDelay: "420ms" }}>
+                {words.body}
+              </p>
+            )}
+            <div className={`flex h-11 shrink-0 gap-2 ${atTop ? "mt-auto" : "mt-5"}`}>
+              {moment.mine && (
+                <button type="button" onClick={() => setSharing(true)} className={pill}>
+                  Share this
+                </button>
+              )}
+              {moment.unnamed && (
+                <button type="button" onClick={() => onNamePerson(moment.unnamed!)} className={pill}>
+                  I know who that is
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {ending && review && <Ending review={review} onToast={onToast} />}
+      </div>
+
+      {sharing && moment && review && <ShareMoment review={review} moment={moment} onClose={() => setSharing(false)} onToast={onToast} />}
     </div>
   );
 }

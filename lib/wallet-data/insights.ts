@@ -152,7 +152,27 @@ export interface YearReview {
   tinyUsd: number;
   personality: { name: string; why: string } | null;
   complete: boolean;
+  /** Every day of the year, 1 January first: dollars in, dollars out, payments. */
+  days: [number, number, number][];
+  /** The day the most money moved, both ways together. */
+  biggestDay: { day: number; in: number; out: number; payments: number } | null;
+  monthPayments: number[];
+  /** Share of the dollars that moved, biggest first. */
+  tokens: { token: string; share: number }[];
+  /** The days money went to the number one. */
+  topDays: number[];
+  pattern: YearPattern | null;
+  /** CELO is in the totals, at today's price. */
+  usesCelo: boolean;
 }
+
+/** Something that stands out, with the days it is based on. Facts only: the words are chosen where it is shown. */
+export type YearPattern =
+  | { kind: "early_money"; fromDay: number; toDay: number; share: number; months: number; days: number[] }
+  | { kind: "recurring"; direction: "in" | "out"; address: string; name: string | null; rhythm: string; times: number; typicalUsd: number; days: number[] }
+  | { kind: "pace"; before: number; after: number; days: number[] }
+  | { kind: "streak"; length: number; from: number; days: number[] }
+  | { kind: "quiet"; length: number; from: number; to: number; days: number[] };
 
 function localClock(timeZone: string) {
   const format = new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", hourCycle: "h23", weekday: "short" });
@@ -167,6 +187,67 @@ function localClock(timeZone: string) {
       weekday: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday")),
     };
   };
+}
+
+interface DayPayment {
+  usd: number;
+  direction: "in" | "out";
+  other: string;
+  otherName: string | null;
+  day: number;
+  month: number;
+  date: number;
+}
+
+const unique = (xs: number[]) => [...new Set(xs)].sort((a, b) => a - b);
+
+/** The strongest pattern the year supports, or none. Each has to clear a bar that chance would rarely reach. */
+function patternOf(list: DayPayment[], ledger: Ledger, now: number): YearPattern | null {
+  // Money that arrives in the same few days of most months.
+  const ins = list.filter((p) => p.direction === "in");
+  const total = sum(ins.map((p) => p.usd));
+  let best: Extract<YearPattern, { kind: "early_money" }> | null = null;
+  for (let d = 1; d <= 27; d++) {
+    const hit = ins.filter((p) => p.date >= d && p.date <= d + 4);
+    const share = total > 0 ? sum(hit.map((p) => p.usd)) / total : 0;
+    const months = new Set(hit.map((p) => p.month)).size;
+    if (months >= 4 && share >= 0.6 && (!best || share > best.share)) {
+      const dates = hit.map((p) => p.date);
+      best = { kind: "early_money", fromDay: Math.min(...dates), toDay: Math.max(...dates), share, months, days: unique(hit.map((p) => p.day)) };
+    }
+  }
+  if (best) return best;
+
+  // The same address, at a steady pace.
+  for (const r of findRecurring(ledger, now)) {
+    if (r.rhythm.startsWith("about")) continue;
+    const hit = list.filter((p) => p.other === r.address && p.direction === r.direction && Math.abs(p.usd - r.typical_usd) <= r.typical_usd * 0.5);
+    const days = unique(hit.map((p) => p.day));
+    if (days.length >= 4) return { kind: "recurring", direction: r.direction, address: r.address, name: r.name, rhythm: r.rhythm, times: days.length, typicalUsd: r.typical_usd, days };
+  }
+
+  const active = unique(list.map((p) => p.day));
+  if (!ledger.complete || active.length < 5) return null;
+
+  // One half of the year at least twice as busy as the other. Only for wallets that were there for both.
+  const half = 181;
+  const before = list.filter((p) => p.day < half).length;
+  const after = list.length - before;
+  if (active[0] < 90 && active[active.length - 1] >= half && list.length >= 14 && Math.max(before, after) >= 2 * Math.min(before, after)) {
+    return { kind: "pace", before, after, days: active.filter((d) => (after > before ? d >= half : d < half)) };
+  }
+
+  let run = { length: 1, from: active[0] };
+  let gap = { length: 0, from: 0, to: 0 };
+  for (let i = 1, start = active[0]; i < active.length; i++) {
+    if (active[i] !== active[i - 1] + 1) start = active[i];
+    if (active[i] - start + 1 > run.length) run = { length: active[i] - start + 1, from: start };
+    if (active[i] - active[i - 1] - 1 > gap.length) gap = { length: active[i] - active[i - 1] - 1, from: active[i - 1] + 1, to: active[i] - 1 };
+  }
+  const span = (from: number, length: number) => Array.from({ length }, (_, i) => from + i);
+  if (run.length >= 5) return { kind: "streak", ...run, days: span(run.from, run.length) };
+  if (gap.length >= 30) return { kind: "quiet", ...gap, days: span(gap.from, gap.length) };
+  return null;
 }
 
 const maxIndex = (xs: number[]) => (xs.some((x) => x > 0) ? xs.indexOf(Math.max(...xs)) : null);
@@ -210,6 +291,25 @@ export function reviewYear(ledger: Ledger, year: number, timeZone: string): Year
     m.in = round2(m.in);
     m.out = round2(m.out);
   }
+  const firstDay = Date.UTC(year, 0, 1);
+  const dayOf = (p: (typeof list)[number]) => Math.round((Date.UTC(year, p.local.month, p.local.day) - firstDay) / DAY);
+  const days = Array.from({ length: Math.round((Date.UTC(year + 1, 0, 1) - firstDay) / DAY) }, (): [number, number, number] => [0, 0, 0]);
+  const monthPayments = Array<number>(12).fill(0);
+  const tokenUsd = new Map<string, number>();
+  for (const p of list) {
+    const d = days[dayOf(p)];
+    d[p.direction === "in" ? 0 : 1] += p.usd;
+    d[2]++;
+    monthPayments[p.local.month]++;
+    tokenUsd.set(p.token, (tokenUsd.get(p.token) ?? 0) + p.usd);
+  }
+  for (const d of days) {
+    d[0] = round2(d[0]);
+    d[1] = round2(d[1]);
+  }
+  const bigDay = maxIndex(days.map((d) => d[0] + d[1]));
+  const moved = received + sent;
+
   const lateNight = list.filter((p) => p.local.hour < 5).length;
   const tiny = outs.filter((p) => p.usd < 1).length;
   const busiestWeekday = maxIndex(weekdays);
@@ -233,6 +333,17 @@ export function reviewYear(ledger: Ledger, year: number, timeZone: string): Year
     tinyUsd: round2(sum(outs.filter((p) => p.usd < 1).map((p) => p.usd))),
     personality: personalityOf(list, timeZone),
     complete: ledger.complete,
+    days,
+    biggestDay: bigDay === null ? null : { day: bigDay, in: days[bigDay][0], out: days[bigDay][1], payments: days[bigDay][2] },
+    monthPayments,
+    tokens: [...tokenUsd].map(([token, usd]) => ({ token, share: moved > 0 ? usd / moved : 0 })).sort((a, b) => b.share - a.share),
+    topDays: top ? unique(outs.filter((p) => p.other === top.address).map(dayOf)) : [],
+    pattern: patternOf(
+      list.map((p) => ({ usd: p.usd, direction: p.direction, other: p.other, otherName: p.otherName, day: dayOf(p), month: p.local.month, date: p.local.day })),
+      ledger,
+      Date.now(),
+    ),
+    usesCelo: tokenUsd.has("CELO"),
   };
 }
 
@@ -260,7 +371,7 @@ export function personalityOf(payments: Payment[], timeZone: string): { name: st
 
   if (lateNight / n >= 0.2) return { name: "The Night Owl", why: `${lateNight} of your ${n} payments happened after midnight and before 5am.` };
   if (outs.length >= 8 && small / outs.length >= 0.5) return { name: "The Sprinkler", why: `${small} of the ${outs.length} payments you sent were under a dollar.` };
-  if (top && top.times >= 4 && top.usd / sent >= 0.5) return { name: "The Loyal One", why: `${Math.round((top.usd / sent) * 100)}% of what you sent went to one person.` };
+  if (top && top.times >= 4 && top.usd / sent >= 0.5) return { name: "The Loyal One", why: `${Math.round((top.usd / sent) * 100)}% of what you sent went to one address.` };
   if (received > 0 && sent <= received * 0.6) return { name: "The Keeper", why: `You held on to ${Math.round((1 - sent / received) * 100)}% of what came in.` };
   // One busy day is not a habit: it takes three different dates.
   const dates = new Set(payments.filter((p) => counted(p) && local(p.at).weekday === busiest).map((p) => dayIn(p.at, timeZone))).size;

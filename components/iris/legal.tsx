@@ -104,6 +104,10 @@ const DOCS: Record<DocId, Doc> = {
         text: "Statements are made when you ask, and we don't keep a copy. In MiniPay you also get a link that works for one day. Anyone who has the link can open the statement, so share it with care.",
       },
       {
+        title: "Your 2026 recap",
+        text: "A recap is only shared if you share it. The link itself holds what the card says, such as your number of payments and busiest month, and the amounts only if you switch them on. It never holds your wallet address or anyone's name. We don't store it, so we can't take back a link you have already sent.",
+      },
+      {
         title: "Deleting your information",
         text: "In Settings, \"Delete my names and chats\" erases the names on your phone and the words of your questions and answers on our server. If this device hasn't been confirmed as yours, it erases only what was asked from it. We keep your balance and payment history so your money stays correct. To see or delete anything else, such as your email, contact us.",
       },
