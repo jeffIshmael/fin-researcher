@@ -14,7 +14,7 @@ function Frame({ eye, title, body, children }: { eye: "idle" | "thinking"; title
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-bg px-6 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(20px,env(safe-area-inset-top))]">
       <div className="flex flex-1 flex-col justify-center pb-6">
-        <IrisGlyph size="clamp(60px, 13dvh, 112px)" state={eye} ariaLabel="Iris" />
+        <IrisGlyph size="clamp(84px, 18dvh, 148px)" state={eye} ariaLabel="Iris" />
         <h1 className="iris-hello mt-4 text-balance text-text">{title}</h1>
         <p className="type-body mt-2 text-text-muted">{body}</p>
       </div>
@@ -207,29 +207,10 @@ function SignIn({ signIn, problem: googleProblem }: { signIn: SignInActions; pro
     setBusy(null);
   }
 
-  return (
-    <Frame eye="idle" title="Let's get you connected." body="Connect your wallet to start understanding your money.">
-      <button type="button" disabled={busy !== null} onClick={signIn.withWallet} className={MAIN}>
-        <IconWallet />
-        Connect a wallet
-      </button>
-      <p className="flex items-center gap-3 py-3.5 type-small text-text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">or</p>
-      <div className="space-y-2.5">
-        <button type="button" disabled={busy !== null} onClick={() => void google()} className={OTHER}>
-          <Image src="/images/google.svg" alt="" width={20} height={20} />
-          {busy === "google" ? "Opening Google…" : "Continue with Google"}
-        </button>
-        {!emailOpen && (
-          <button type="button" disabled={busy !== null} onClick={() => setEmailOpen(true)} className={OTHER}>
-            <IconMail className="h-5 w-5" />
-            Continue with email
-          </button>
-        )}
-        {emailOpen && <form
-          onSubmit={(e) => void submitEmail(e)}
-          className="flex h-14 items-center gap-3 rounded-full border border-border bg-surface pl-5 pr-1.5 text-text-muted focus-within:border-accent"
-        >
-          <IconMail className="h-5 w-5 shrink-0" />
+  if (emailOpen) {
+    return (
+      <Frame eye={busy ? "thinking" : "idle"} title="What's your email?" body="I'll send you a code to sign in with.">
+        <form onSubmit={(e) => void submitEmail(e)} className="space-y-3">
           <input
             type="email"
             name="email"
@@ -242,21 +223,48 @@ function SignIn({ signIn, problem: googleProblem }: { signIn: SignInActions; pro
             value={email}
             disabled={busy !== null}
             onChange={(e) => setEmail(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent type-body text-text outline-none placeholder:text-text-muted focus-visible:outline-none"
+            className="h-14 w-full rounded-full border border-border bg-surface px-6 type-body text-text outline-none placeholder:text-text-muted focus:border-accent"
           />
-          <button
-            type="submit"
-            disabled={busy !== null || !email.trim()}
-            className="h-11 shrink-0 rounded-full px-4 type-body font-semibold text-accent disabled:text-text-muted"
-          >
-            {busy === "email" ? "Sending…" : "Submit"}
+          <Problem>{problem}</Problem>
+          <button type="submit" disabled={busy !== null || !email.trim()} className={MAIN}>
+            {busy ? "Sending…" : "Send code"}
           </button>
-        </form>}
+        </form>
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() => {
+            setEmailOpen(false);
+            setProblem(null);
+          }}
+          className="mt-1 h-12 w-full type-small text-text-muted"
+        >
+          Back
+        </button>
+      </Frame>
+    );
+  }
+
+  return (
+    <Frame eye="idle" title="Let's get you connected." body="No wallet yet? Use Google or email, and I'll make you one.">
+      <div className="space-y-3">
         <Problem>{problem}</Problem>
+        <button type="button" disabled={busy !== null} onClick={signIn.withWallet} className={MAIN}>
+          <IconWallet />
+          Connect a wallet
+        </button>
+        <div className="grid grid-cols-2 gap-3">
+          <button type="button" disabled={busy !== null} onClick={() => void google()} className={OTHER}>
+            <Image src="/images/google.svg" alt="" width={20} height={20} />
+            {busy === "google" ? "Opening…" : "Google"}
+          </button>
+          <button type="button" disabled={busy !== null} onClick={() => setEmailOpen(true)} className={OTHER}>
+            <IconMail className="h-5 w-5" />
+            Email
+          </button>
+        </div>
       </div>
-      <p className="mt-3 text-balance text-center type-small text-text-muted">New to crypto? Use Google or email, and I&apos;ll make you a wallet.</p>
-      <p className="mt-3 text-balance text-center type-caption text-text-muted">I only read public wallet activity. I can never move your money.</p>
-      <p className="mt-2 text-center type-caption text-text-muted">
+      <p className="mt-5 text-center type-caption text-text-muted">
         By continuing, you agree to our{" "}
         <a href="/terms" target="_blank" className="underline underline-offset-2">
           Terms

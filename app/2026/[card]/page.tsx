@@ -9,7 +9,10 @@ type Props = { params: Promise<{ card: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const card = unpackCard((await params).card);
   const title = card?.personality ? `My 2026 in money: ${card.personality}` : "My 2026 in money";
-  return { title, description: "A year of money on Celo, seen by Iris. See yours.", robots: { index: false }, twitter: { card: "summary_large_image" } };
+  // Ready-made pictures, one for each personality. X gives up on a picture that still has to be drawn.
+  const picture = { url: `/2026-cards/${card?.personality?.toLowerCase().replaceAll(" ", "-") ?? "2026"}.png`, width: 1200, height: 630, alt: title };
+  const description = "A year of money on Celo, seen by Iris. See yours.";
+  return { title, description, robots: { index: false }, openGraph: { title, description, images: [picture] }, twitter: { card: "summary_large_image", title, description, images: [picture] } };
 }
 
 async function Card({ params }: Props) {

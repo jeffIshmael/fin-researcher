@@ -1,11 +1,6 @@
 // How Iris introduces herself, and the questions she suggests.
-export const INTRO_TITLE = "Your money has a story. Let's understand it.";
-export const INTRO_BODY = "I'm Iris. Ask me anything about your wallet, and I'll help you make sense of it.";
-/** An example, always shown as one. It promises an answer without pretending to know the wallet already. */
-export const INTRO_EXAMPLE = {
-  ask: "Where did my money go last month?",
-  answer: "Let's look at what came in, what went out and where most of it went.",
-};
+export const INTRO_TITLE = "I'm Iris, your personal financial agent.";
+export const INTRO_BODY = "I help you understand your money. Ask me anything about your:";
 export const INTRO_PROMISE = "I can look, but I can never move your money.";
 
 /** Shows that Iris can look beyond the person's own wallet. She asks for the address after. */

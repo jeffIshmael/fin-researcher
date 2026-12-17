@@ -7,8 +7,9 @@ const PRIMARY = "flex h-13 w-full items-center justify-center rounded-full bg-ac
 const SECONDARY = "flex h-12 flex-1 items-center justify-center rounded-full border border-border type-small font-semibold text-text";
 
 /**
- * A picture, its caption and the ways to send it. Phones' own share menu comes first. MiniPay has none, so there the
- * link does the work: WhatsApp and X show the recap card under it.
+ * A picture, its caption and the ways to send it. Phones' own share menu comes first, because it takes the picture along.
+ * X cannot be handed a picture through a link, so on a computer it is copied, ready to paste into the post. MiniPay can do
+ * neither, so there the link does the work: WhatsApp and X show a picture under it.
  */
 export function SharePanel({
   picture,
@@ -34,10 +35,13 @@ export function SharePanel({
 }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [own, setOwn] = useState<string | null>(null);
+  /** The picture is on the clipboard, and X is next. */
+  const [copied, setCopied] = useState(false);
   const caption = own ?? suggested;
   const message = `${caption}\n${link}`;
   const inMiniPay = isMiniPay();
   const file = picture && new File([picture], fileName, { type: "image/png" });
+  const phone = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const native = file !== null && typeof navigator !== "undefined" && Boolean(navigator.canShare?.({ files: [file] }));
 
   useEffect(() => {
@@ -54,6 +58,18 @@ export function SharePanel({
       await navigator.share({ files: [file], text: message });
     } catch (e) {
       if (e instanceof Error && e.name !== "AbortError") onToast("Couldn't open sharing. Try WhatsApp or copy the link.");
+    }
+  }
+  const xPost = `https://x.com/intent/post?text=${encodeURIComponent(message)}`;
+  /** Where the share menu exists but this is a computer, X is still better served by pasting. */
+  const canPaste = !inMiniPay && typeof ClipboardItem !== "undefined" && Boolean(navigator.clipboard?.write);
+  async function copyForX() {
+    if (!picture) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": picture })]);
+      setCopied(true);
+    } catch {
+      window.open(xPost, "_blank", "noopener");
     }
   }
   async function copy() {
@@ -110,10 +126,21 @@ export function SharePanel({
         className="mt-2 w-full shrink-0 select-text resize-none rounded-[14px] border border-border bg-surface px-3.5 py-2.5 type-small text-text outline-none focus:border-accent"
       />
 
+      {copied ? (
+        <div className="iris-block-enter mt-3 space-y-2" role="status">
+          <p className="text-center type-small text-text">Your picture is copied. Paste it into the post on X.</p>
+          <a href={xPost} target="_blank" rel="noopener noreferrer" className={PRIMARY}>
+            Open X
+          </a>
+          <button type="button" onClick={() => setCopied(false)} className="h-11 w-full type-small font-semibold text-text-muted">
+            Other ways to share
+          </button>
+        </div>
+      ) : (
       <div className="mt-3 space-y-2">
         {native ? (
           <button type="button" onClick={() => void share()} className={PRIMARY}>
-            Share
+            Share picture
           </button>
         ) : (
           <a href={whatsapp} target={tab} rel="noopener noreferrer" className={PRIMARY}>
@@ -121,9 +148,19 @@ export function SharePanel({
           </a>
         )}
         <div className="flex gap-2">
-          <a href={`https://x.com/intent/post?text=${encodeURIComponent(message)}`} target={tab} rel="noopener noreferrer" className={SECONDARY}>
-            Post on X
-          </a>
+          {native && phone ? (
+            <button type="button" onClick={() => void share()} className={SECONDARY}>
+              Post on X
+            </button>
+          ) : canPaste ? (
+            <button type="button" onClick={() => void copyForX()} disabled={!picture} className={SECONDARY}>
+              Post on X
+            </button>
+          ) : (
+            <a href={xPost} target={tab} rel="noopener noreferrer" className={SECONDARY}>
+              Post on X
+            </a>
+          )}
           <button type="button" onClick={() => void copy()} className={SECONDARY}>
             Copy link
           </button>
@@ -139,8 +176,11 @@ export function SharePanel({
             )
           )}
         </div>
-        {!native && <p className="text-center type-caption text-text-muted">{inMiniPay ? "The link shows your recap card. To keep this picture, take a screenshot." : "The link shows your recap card."}</p>}
+        <p className="text-center type-caption text-text-muted">
+          {inMiniPay ? "A picture shows under your link. To keep this one, take a screenshot." : native && phone ? "Pick X, WhatsApp or your Status. The picture goes along." : "Post on X copies the picture, so you can paste it in."}
+        </p>
       </div>
+      )}
     </div>
   );
 }
