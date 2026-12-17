@@ -1,11 +1,12 @@
 // One moment as a picture, 1080 x 1920, drawn by the same code as the story itself. Never holds an address or a name.
 import { drawScene, loadLogo, LOOK, sceneOf, type MomentId } from "@/lib/iris/recap/eye";
+import type { Tones } from "@/lib/iris/recap/story";
 import type { YearReview } from "@/lib/wallet-data/insights";
 
 const W = 1080;
 const H = 1920;
 
-export async function momentImage(review: YearReview, id: MomentId, text: string): Promise<Blob | null> {
+export async function momentImage(review: YearReview, id: MomentId, text: string, tones: Tones = []): Promise<Blob | null> {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -32,7 +33,17 @@ export async function momentImage(review: YearReview, id: MomentId, text: string
     else lines.push(word);
   }
   const step = size * 1.12;
-  lines.forEach((l, i) => ctx.fillText(l, 84, H - 250 - (lines.length - 1 - i) * step));
+  const colours = [...tones];
+  lines.forEach((line, i) => {
+    let x = 84;
+    for (const word of line.split(" ")) {
+      const tone = colours[0]?.[0] === word ? colours.shift() : undefined;
+      ctx.fillStyle = tone?.[1] ?? ink;
+      ctx.fillText(word, x, H - 250 - (lines.length - 1 - i) * step);
+      x += ctx.measureText(`${word} `).width;
+    }
+  });
+  ctx.fillStyle = ink;
 
   ctx.font = `800 52px ${family}`;
   ctx.fillText("Iris", 84, H - 110);

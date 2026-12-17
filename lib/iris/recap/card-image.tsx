@@ -33,8 +33,8 @@ const font = (file: string) => readFile(join(process.cwd(), "assets/fonts", file
 export async function cardImage(card: RecapCard, shape: "portrait" | "wide", headers?: Record<string, string>): Promise<ImageResponse> {
   const [medium, bold] = await Promise.all([font("Roboto-Medium.woff"), font("Roboto-ExtraBold.woff")]);
   const wide = shape === "wide";
-  const facts: [string, string][] = [
-    ...(card.amounts ? ([["Came in", dollars(card.amounts.in)], ["Went out", dollars(card.amounts.out)]] as [string, string][]) : []),
+  const facts: [string, string, string?][] = [
+    ...(card.amounts ? ([["Came in", dollars(card.amounts.in), "#4ADE80"], ["Went out", dollars(card.amounts.out), "#FB923C"]] as [string, string, string][]) : []),
     ["Payments", card.payments.toLocaleString("en-US")],
     ["Days active", String(card.activeDays)],
     ...(card.month ? ([["Busiest month", card.month]] as [string, string][]) : []),
@@ -55,10 +55,10 @@ export async function cardImage(card: RecapCard, shape: "portrait" | "wide", hea
           <div style={{ display: "flex", fontSize: wide ? 34 : 46, color: "#D6C2F5" }}>My 2026 in money</div>
           <div style={{ display: "flex", fontSize: wide ? (long ? 62 : 76) : long ? 96 : 112, lineHeight: 1.02, fontWeight: 800, letterSpacing: "-0.02em", marginTop: 10, maxWidth: wide ? 590 : 912 }}>{card.personality ?? "Just getting started"}</div>
           <div style={{ display: "flex", flexWrap: "wrap", marginTop: wide ? 26 : 44, width: wide ? 560 : "100%" }}>
-            {shown.map(([k, v]) => (
+            {shown.map(([k, v, color]) => (
               <div key={k} style={{ display: "flex", flexDirection: "column", width: "50%", marginBottom: wide ? 18 : 30 }}>
                 <div style={{ display: "flex", fontSize: wide ? 24 : 34, color: "#B9A3EE" }}>{k}</div>
-                <div style={{ display: "flex", fontSize: wide ? 40 : 60, fontWeight: 800, letterSpacing: "-0.01em" }}>{v}</div>
+                <div style={{ display: "flex", fontSize: wide ? 40 : 60, fontWeight: 800, letterSpacing: "-0.01em", color: color ?? "#FFFFFF" }}>{v}</div>
               </div>
             ))}
           </div>

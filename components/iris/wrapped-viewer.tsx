@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { cardOf, isWholeReview, packCard } from "@/lib/iris/recap/card";
 import { LOOK } from "@/lib/iris/recap/eye";
 import { momentImage } from "@/lib/iris/recap/moment-image";
-import { dateOf, momentsOf, type Moment } from "@/lib/iris/recap/story";
+import { dateOf, momentsOf, toned, type Moment, type Tones } from "@/lib/iris/recap/story";
 import type { YearReview } from "@/lib/wallet-data/insights";
 import { IconClose } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
@@ -13,6 +13,14 @@ import { YearEye } from "@/components/iris/recap/year-eye";
 
 const recapLink = (y: YearReview, amounts: boolean) => `${window.location.origin}/2026/${packCard(cardOf(y, amounts))}`;
 const captionFor = (line: string) => `${line} See your year on Celo with Iris:`;
+
+function Toned({ text, tones }: { text: string; tones?: Tones }) {
+  return toned(text, tones).map((p, i) => (
+    <span key={i} style={p.color ? { color: p.color, fontWeight: 800 } : undefined}>
+      {p.text}
+    </span>
+  ));
+}
 
 /** One moment, ready to send. */
 function ShareMoment({ review, moment, onClose, onToast }: { review: YearReview; moment: Moment; onClose: () => void; onToast: (msg: string) => void }) {
@@ -23,11 +31,11 @@ function ShareMoment({ review, moment, onClose, onToast }: { review: YearReview;
 
   useEffect(() => {
     let gone = false;
-    void momentImage(review, moment.id, line).then((picture) => !gone && setMade({ line, picture }));
+    void momentImage(review, moment.id, line, moment.mineTones).then((picture) => !gone && setMade({ line, picture }));
     return () => {
       gone = true;
     };
-  }, [review, moment.id, line]);
+  }, [review, moment.id, moment.mineTones, line]);
 
   return (
     <div className="iris-sheet-in absolute inset-0 z-10 flex flex-col overflow-y-auto bg-bg px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(6px,env(safe-area-inset-top))]" role="dialog" aria-modal="true" aria-label="Share this">
@@ -241,11 +249,11 @@ export function WrappedViewer({
           <div key={moment.id} className={`flex min-h-0 flex-1 flex-col ${atTop ? "pt-5" : "justify-end"}`}>
             {moment.lead && <p className="iris-line-in type-body mb-1.5 opacity-80">{moment.lead}</p>}
             <h1 className="iris-line-in text-balance text-[32px] font-extrabold leading-[35px] tracking-[-0.02em]" style={{ animationDelay: "180ms" }}>
-              {words.title}
+              <Toned text={words.title} tones={words.tones} />
             </h1>
             {words.body && (
               <p className="iris-line-in type-body mt-3 opacity-85" style={{ animationDelay: "420ms" }}>
-                {words.body}
+                <Toned text={words.body} tones={words.bodyTones} />
               </p>
             )}
             <div className={`flex h-11 shrink-0 gap-2 ${atTop ? "mt-auto" : "mt-5"}`}>

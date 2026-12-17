@@ -6,9 +6,33 @@ import type { YearPattern, YearReview } from "@/lib/wallet-data/insights";
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+const IN = "#4ADE80";
+const OUT = "#FB923C";
+const LEFT = "#D6C2F5";
+
+/** Words to colour, in the order they appear in the text. */
+export type Tones = [text: string, color: string][];
+
 interface Words {
   title: string;
   body?: string;
+  tones?: Tones;
+  bodyTones?: Tones;
+}
+
+/** Splits a text where its colours change. */
+export function toned(text: string, tones: Tones = []): { text: string; color?: string }[] {
+  const parts: { text: string; color?: string }[] = [];
+  let rest = text;
+  for (const [word, color] of tones) {
+    const at = rest.indexOf(word);
+    if (at === -1) continue;
+    if (at > 0) parts.push({ text: rest.slice(0, at) });
+    parts.push({ text: word, color });
+    rest = rest.slice(at + word.length);
+  }
+  if (rest) parts.push({ text: rest });
+  return parts;
 }
 
 export interface Moment {
@@ -19,6 +43,8 @@ export interface Moment {
   say: (amounts: boolean) => Words;
   /** The same thing as the person would say it, for a picture. Absent when it is about somebody else. */
   mine?: (amounts: boolean) => string;
+  /** Colours for the picture's words. */
+  mineTones?: Tones;
   /** An address the person may want to name. */
   unnamed?: string;
 }
@@ -96,9 +122,12 @@ export function momentsOf(y: YearReview, labels: Record<string, string>): Moment
           ? {
               title: `${usd(y.received)} came in. ${usd(y.sent)} went out.`,
               body: Math.abs(net) < 0.01 ? "In and out came to the same." : net > 0 ? `That's ${usd(net)} more in than out.` : `That's ${usd(net)} more out than in, so some of it was already yours.`,
+              tones: [[usd(y.received), IN], [usd(y.sent), OUT]],
+              bodyTones: [[usd(net), LEFT]],
             }
-          : { title: plain, body: "Green lines are days money came in. Orange lines are days it went out." },
+          : { title: plain, body: "Green lines are days money came in. Orange lines are days it went out.", bodyTones: [["Green lines", IN], ["Orange lines", OUT]] },
       mine: (amounts) => (amounts ? `${usd(y.received)} came in and ${usd(y.sent)} went out in my ${y.year}.` : plain),
+      mineTones: [[usd(y.received), IN], [usd(y.sent), OUT]],
     });
   }
 
