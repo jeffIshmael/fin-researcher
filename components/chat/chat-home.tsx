@@ -5,7 +5,7 @@ import { isWrappedWindowOpen } from "@/lib/iris/adapter";
 import { EXTERNAL_WALLET_QUESTION, startersFor } from "@/lib/iris/voice";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
 
-const QUIET_STARTERS = [EXTERNAL_WALLET_QUESTION, "How do you work?"];
+const QUIET_STARTERS = ["What can you help me understand?", "How do wallet transactions work?", EXTERNAL_WALLET_QUESTION];
 
 const noSubscribe = () => () => {};
 
@@ -23,6 +23,7 @@ function useGreeting(): string {
 /** An empty chat: a hello, the year's Wrapped, and a few questions to start from. */
 export function ChatHome({
   quiet,
+  ready,
   topToken,
   disabled,
   onAsk,
@@ -30,6 +31,8 @@ export function ChatHome({
 }: {
   /** Nothing was found in this wallet, so questions about it would go nowhere. */
   quiet: boolean;
+  /** The wallet has been read, and there was something in it. */
+  ready: boolean;
   topToken?: string;
   disabled: boolean;
   onAsk: (question: string) => void;
@@ -48,6 +51,7 @@ export function ChatHome({
         <h1 className="type-title mt-1 text-balance text-text">
           What would you like to know about your money?
         </h1>
+        {ready && <p className="type-body mt-1 text-text-muted [@media(max-height:700px)]:hidden">I&apos;ve got your recent wallet activity ready.</p>}
       </div>
 
       {!quiet && isWrappedWindowOpen() && (
@@ -56,8 +60,8 @@ export function ChatHome({
             <IrisGlyph size={32} state="static" />
           </span>
           <span>
-            <span className="block type-body font-semibold">Your 2026 Wrapped</span>
-            <span className="block type-small">See your year in money</span>
+            <span className="block text-[16px] font-bold leading-[22px]">Your 2026, through your money.</span>
+            <span className="block type-small">Explore my 2026 Wrapped{new Date().getFullYear() === 2026 && " so far"}</span>
           </span>
         </button>
       )}

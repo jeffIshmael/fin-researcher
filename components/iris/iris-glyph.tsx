@@ -1,17 +1,18 @@
 import type { CSSProperties } from "react";
 
 /**
- * Iris's eye. One character, six moods:
+ * Iris's eye. One character, seven moods:
  * static     still, for small marks
  * idle       awake: blinks now and then
  * listening  pupil opens and looks down at what is being typed
  * thinking   scans side to side while the pupil breathes
  * happy      lids soften into a smile
  * wake       opens from closed
+ * sorry      lids half down, looking at the words below
  *
  * A parent can steer the gaze by setting --gx / --gy (about -8 to 8).
  */
-export type IrisGlyphState = "static" | "idle" | "listening" | "thinking" | "happy" | "wake";
+export type IrisGlyphState = "static" | "idle" | "listening" | "thinking" | "happy" | "wake" | "sorry";
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -42,14 +43,16 @@ export function IrisGlyph({
   className = "",
   ariaLabel,
 }: {
-  size?: number;
+  /** In pixels, or any CSS length. */
+  size?: number | string;
   state?: IrisGlyphState;
   className?: string;
   ariaLabel?: string;
 }) {
-  const style = { "--iris-size": `${size}px` } as CSSProperties;
+  const style = { "--iris-size": typeof size === "number" ? `${size}px` : size } as CSSProperties;
   const decorative = !ariaLabel && state !== "thinking";
-  const fibres = size < 48 ? COARSE : FINE;
+  const small = typeof size === "number" && size < 48;
+  const fibres = small ? COARSE : FINE;
 
   return (
     <svg
@@ -69,7 +72,7 @@ export function IrisGlyph({
       </g>
       <g className="iris-gaze">
         <circle className="iris-pupil" cx="50" cy="50" r="19" fill="var(--iris-pupil)" />
-        <circle cx="42.5" cy="42" r={size < 48 ? 5 : 4} fill="var(--iris-light)" />
+        <circle cx="42.5" cy="42" r={small ? 5 : 4} fill="var(--iris-light)" />
       </g>
     </svg>
   );

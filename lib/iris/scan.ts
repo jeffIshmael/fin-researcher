@@ -2,8 +2,8 @@
 // so nothing here is guessed by a language model.
 import { isRecord } from "@/lib/utils";
 
-/** One thing Iris noticed, with the numbers needed to draw it. ask is the question it naturally leads to. */
-export type Finding = { ask?: string } & (
+/** One thing Iris noticed, with the numbers needed to draw it. ask is the question it leads to, question the same in full. */
+export type Finding = { ask?: string; question?: string } & (
   | { kind: "flow"; text: string; received: number; sent: number }
   | { kind: "share"; text: string; pct: number }
   | { kind: "rhythm"; text: string; days: number; outOf: number }
@@ -25,8 +25,13 @@ export interface WalletScan {
 }
 
 export type ScanStep = "history" | "flow" | "people" | "fees";
+/** Something already counted while the rest is still being read. */
+export interface ScanFact {
+  id: "transactions" | "days" | "in" | "out" | "contacts";
+  value: number;
+}
 export type ScanEvent =
-  | { kind: "step"; step: ScanStep }
+  | { kind: "step"; step: ScanStep; facts?: ScanFact[] }
   | { kind: "result"; scan: WalletScan }
   | { kind: "error"; message: string };
 
@@ -41,19 +46,33 @@ export function feeInWords(n: number): string {
   return n < 0.01 ? "less than a cent" : usd(n);
 }
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Names as MiniPay shows them. */
 const PLAIN_TOKEN: Record<string, string> = { cUSD: "USDm", "USD₮": "USDT" };
 
-function shareInWords(pct: number): string {
-  if (pct >= 90) return "almost all";
-  if (pct >= 70) return "about three quarters";
-  if (pct >= 60) return "about two thirds";
-  if (pct >= 52) return "more than half";
-  if (pct >= 45) return "about half";
-  if (pct >= 30) return "about a third";
-  return `${Math.round(pct)}%`;
+/** What one finished step already tells, so the wait shows real figures as they come in. */
+export function factsFrom(step: ScanStep, raw: unknown): ScanFact[] {
+  const data = rec(raw);
+  const facts: ScanFact[] = [];
+  const add = (id: ScanFact["id"], v: unknown) => {
+    if (num(v) > 0) facts.push({ id, value: num(v) });
+  };
+  if (step === "history") {
+    add("transactions", rec(data.wallet_overview).total_transactions);
+    add("days", rec(data.wallet_overview).active_days);
+  } else if (step === "flow") {
+    add("in", rec(data.cash_flow).total_inflow);
+    add("out", rec(data.cash_flow).total_outflow);
+  } else if (step === "people") add("contacts", data.total_counterparties);
+  return facts;
 }
+
+/** In and out this close together count as balanced: under a tenth of what moved. */
+const BALANCED = 0.1;
+/** Below these a share says little, so it is left out. */
+const CONTACT_SHARE = 25;
+const TOKEN_SHARE = 50;
+/** Two make a first impression; more is a report. */
+const MOST = 2;
 
 export function buildScan(profileRaw: unknown, flowRaw: unknown, peopleRaw: unknown, fees: { usd: number; transactions: number } | null, now = Date.now()): WalletScan {
   const profile = rec(profileRaw);
@@ -69,53 +88,84 @@ export function buildScan(profileRaw: unknown, flowRaw: unknown, peopleRaw: unkn
   const topToken =
     typeof token.dominant_token === "string" && num(token.dominant_token_share) >= 50 ? PLAIN_TOKEN[token.dominant_token] ?? token.dominant_token : undefined;
 
+  // Strongest first. Anything weak is left out, not used to fill a space.
   const findings: Finding[] = [];
+  const weak: Finding[] = [];
   if (txCount > 0) {
-    if (flow && (flow.received > 0 || flow.sent > 0)) {
+    const total = flow ? flow.received + flow.sent : 0;
+    if (flow && total > 0) {
       const net = flow.received - flow.sent;
-      const text =
-        Math.abs(net) < 0.01
-          ? "What came in matched what went out over the last 30 days."
-          : net > 0
-            ? `You received ${usd(net)} more than you sent in the last 30 days.`
-            : `You sent ${usd(net)} more than you received in the last 30 days.`;
-      findings.push({ kind: "flow", ask: net > 0 ? "What was the biggest payment in?" : "Where did it go?", text, received: flow.received, sent: flow.sent });
+      const both = { kind: "flow" as const, received: flow.received, sent: flow.sent };
+      if (Math.abs(net) / total < BALANCED) {
+        weak.push({
+          ...both,
+          ask: "Where did most of it go?",
+          question: "Where did my money go in the last 30 days?",
+          text: "The money coming in and going out was almost balanced in the last 30 days.",
+        });
+      } else if (net > 0) {
+        findings.push({
+          ...both,
+          ask: "What was the biggest payment in?",
+          question: "What was the biggest payment I received in the last 30 days?",
+          text: `You received ${usd(net)} more than you sent in the last 30 days.`,
+        });
+      } else {
+        findings.push({
+          ...both,
+          ask: "Where did most of it go?",
+          question: "Where did my money go in the last 30 days?",
+          text: `You sent ${usd(net)} more than you received in the last 30 days.`,
+        });
+      }
     }
 
     const list = isRecord(peopleRaw) && Array.isArray(peopleRaw.counterparties) ? peopleRaw.counterparties.filter(isRecord) : [];
     const moved = num(money.total_received_usd) + num(money.total_sent_usd);
-    const top = list[0];
-    if (top && moved > 0) {
-      const pct = (num(top.total_volume_usd) / moved) * 100;
-      if (pct >= 15) {
-        findings.push({
-          kind: "share",
-          ask: "Who is it?",
-          pct: Math.min(100, pct),
-          text: `${capital(shareInWords(pct))} of the money you moved in 90 days was with one contact.`,
-        });
-      } else if (list.length > 2) findings.push({ kind: "note", ask: "Who do I send the most money to?", text: "Your money is well spread out. No single contact stands out." });
-    }
-
-    if (fees && fees.transactions > 0) {
+    const contact = list[0] && moved > 0 ? Math.min(100, (num(list[0].total_volume_usd) / moved) * 100) : 0;
+    if (contact >= CONTACT_SHARE) {
       findings.push({
-        kind: "fees",
-        ask: "Is that a lot?",
-        usd: fees.usd,
-        transactions: fees.transactions,
-        text: `Your network fees came to ${feeInWords(fees.usd)} in 90 days.`,
+        kind: "share",
+        ask: "Who do I move the most money with?",
+        pct: contact,
+        text: contact > 99.5 ? "All the money you moved in 90 days was with one contact." : `About ${Math.round(contact)}% of the money you moved in 90 days was with one contact.`,
       });
     }
 
     const rhythm = rec(profile.activity).most_active_period;
     const when = rhythm === "weekdays" ? ", mostly on weekdays" : rhythm === "weekends" ? ", mostly on weekends" : "";
     if (activeDays > 1) {
-      findings.push({ kind: "rhythm", ask: "What patterns can you see?", days: Math.min(90, activeDays), outOf: 90, text: `You moved money on ${activeDays} of the last 90 days${when}.` });
+      const days = Math.min(90, activeDays);
+      findings.push({
+        kind: "rhythm",
+        ask: "What patterns can you see?",
+        question: "What patterns can you see in my activity?",
+        days,
+        outOf: 90,
+        text: `You moved money on ${days} of the last 90 days${when}.`,
+      });
     }
 
-    const share = num(token.dominant_token_share);
-    if (findings.length < 3 && topToken) {
-      findings.push({ kind: "share", ask: "How else do I use my wallet?", pct: Math.min(100, share), text: `${topToken} made up ${shareInWords(share)} of the value you moved in 90 days.` });
+    const share = Math.min(100, num(token.dominant_token_share));
+    if (topToken && share >= TOKEN_SHARE) {
+      findings.push({
+        kind: "share",
+        ask: "How do I use my tokens?",
+        question: "Which tokens do I use, and how much moved in each in the last 90 days?",
+        pct: share,
+        text: share > 99.5 ? `Everything you moved in the last 90 days was in ${topToken}.` : `${topToken} made up about ${Math.round(share)}% of the value you moved in the last 90 days.`,
+      });
+    }
+
+    if (fees && fees.transactions > 0) {
+      weak.push({
+        kind: "fees",
+        ask: "How much am I spending on fees?",
+        question: "How much have I paid in network fees in the last 90 days, and is that a lot?",
+        usd: fees.usd,
+        transactions: fees.transactions,
+        text: `Your network fees came to ${feeInWords(fees.usd)} in the last 90 days.`,
+      });
     }
   }
 
@@ -125,8 +175,7 @@ export function buildScan(profileRaw: unknown, flowRaw: unknown, peopleRaw: unkn
     activeDays,
     walletAgeDays: num(overview.wallet_age_days),
     flow,
-    // Three is a reveal; more is a report.
-    findings: findings.slice(0, 3),
+    findings: [...findings, ...weak].slice(0, MOST),
     topToken,
   };
 }

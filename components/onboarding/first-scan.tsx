@@ -1,47 +1,40 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { IrisGlyph } from "@/components/iris/iris-glyph";
-import { FindingView } from "@/components/onboarding/finding-view";
-import { Pages } from "@/components/onboarding/pages";
-import { formatMoney } from "@/lib/iris/adapter";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { chartOf, IrisReveal, MiniIris } from "@/components/onboarding/iris-reveal";
+import { formatMoney, maskAmountsInText } from "@/lib/iris/adapter";
 import { welcomeBalanceFor } from "@/lib/iris/balance";
 import { fetchScan } from "@/lib/iris/fetch-scan";
-import type { Finding, ScanStep, WalletScan } from "@/lib/iris/scan";
+import type { ScanFact, ScanStep, WalletScan } from "@/lib/iris/scan";
 
+/** Each line stays until that part has really finished. */
 const STEP_TEXT: { id: ScanStep; text: string }[] = [
-  { id: "history", text: "Going through your last 90 days" },
+  { id: "history", text: "Looking through your recent transactions" },
   { id: "flow", text: "Adding up what came in and went out" },
-  { id: "people", text: "Seeing who you send to" },
+  { id: "people", text: "Finding your most frequent contacts" },
   { id: "fees", text: "Counting your network fees" },
 ];
 
-/** After this long without a sign, say why it takes time. */
-const SLOW_MS = 8000;
+/** After this long, say why it takes time. */
+const SLOW_MS = 8_000;
+/** After this long, offer the chat, which can look things up without the scan. */
+const LONG_MS = 20_000;
+/** The eye closes, and opens on what it found. */
+const BLINK_MS = 230;
+const LOOK_MS = 1_100;
 
-/** "Who is it?" makes sense under the finding, but the chat needs the whole question. */
-const FULL_QUESTION: Record<string, string> = {
-  "Where did it go?": "Where did my money go in the last 30 days?",
-  "What was the biggest payment in?": "What was the biggest payment I received in the last 30 days?",
-  "Who is it?": "Who do I move the most money with?",
-  "Is that a lot?": "How much have I paid in network fees, and is that a lot?",
-  "What patterns can you see?": "What patterns can you see in my activity?",
-  "How else do I use my wallet?": "Give me an overview of my wallet",
+const FACTS: Record<ScanFact["id"], { word: (n: number) => string; color?: string; money?: boolean }> = {
+  transactions: { word: (n) => (n === 1 ? "transaction" : "transactions") },
+  days: { word: (n) => (n === 1 ? "active day" : "active days") },
+  in: { word: () => "in, 30 days", color: "text-in", money: true },
+  out: { word: () => "out, 30 days", color: "text-out", money: true },
+  contacts: { word: (n) => (n === 1 ? "contact" : "contacts") },
 };
-const questionFrom = (f: Finding) => (f.ask ? (FULL_QUESTION[f.ask] ?? f.ask) : undefined);
 
-function openersFor(scan: WalletScan): string[] {
-  return [
-    "What were my biggest transactions?",
-    scan.topToken ? `Find my last ${scan.topToken} payment` : "What was my last payment?",
-    "Find a payment I can't remember",
-    "What's my money personality?",
-  ];
-}
+const MAIN = "min-h-14 w-full shrink-0 rounded-full bg-accent px-5 py-2 type-body font-semibold text-on-accent";
+const QUIET = "h-12 w-full shrink-0 type-small font-semibold text-text-muted";
 
-/**
- * Looks at the wallet, then shows what it found one screen at a time.
- */
+/** Reads the wallet, then shows the best of what it found on one page. The eye stays in place through all of it. */
 export function FirstScan({
   walletAddress,
   hideAmounts,
@@ -55,11 +48,14 @@ export function FirstScan({
   onStart: (question?: string) => void;
 }) {
   const [done, setDone] = useState<ScanStep[]>([]);
-  const [scan, setScan] = useState<WalletScan | null>(null);
+  const [facts, setFacts] = useState<ScanFact[]>([]);
+  const [found, setFound] = useState<WalletScan | null>(null);
+  /** The same result, once the eye has closed on it. */
+  const [shown, setShown] = useState<WalletScan | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [slow, setSlow] = useState(false);
-  const [page, setPage] = useState(0);
+  const [wait, setWait] = useState<"short" | "slow" | "long">("short");
+  const [looking, setLooking] = useState(false);
   const onScannedRef = useRef(onScanned);
   useEffect(() => {
     onScannedRef.current = onScanned;
@@ -67,109 +63,191 @@ export function FirstScan({
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchScan(walletAddress, controller.signal, (s) => setDone((prev) => [...prev, s]))
+    let glance: ReturnType<typeof setTimeout> | undefined;
+    fetchScan(walletAddress, controller.signal, (step, news) => {
+      setDone((prev) => (prev.includes(step) ? prev : [...prev, step]));
+      if (news.length === 0) return;
+      setFacts((prev) => [...prev.filter((f) => !news.some((n) => n.id === f.id)), ...news]);
+      setLooking(true);
+      clearTimeout(glance);
+      glance = setTimeout(() => setLooking(false), LOOK_MS);
+    })
       .then((result) => {
-        setScan(result);
+        setFound(result);
         onScannedRef.current(result);
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
-    const wait = setTimeout(() => setSlow(true), SLOW_MS);
+    const slow = setTimeout(() => setWait("slow"), SLOW_MS);
+    const long = setTimeout(() => setWait("long"), LONG_MS);
     return () => {
-      clearTimeout(wait);
+      clearTimeout(slow);
+      clearTimeout(long);
+      clearTimeout(glance);
       controller.abort();
     };
   }, [walletAddress, attempt]);
 
+  useEffect(() => {
+    if (!found) return;
+    const t = setTimeout(() => setShown(found), BLINK_MS);
+    return () => clearTimeout(t);
+  }, [found]);
+
+  const frame = (eye: ReactNode, children: ReactNode) => (
+    <div className="flex h-full flex-col overflow-y-auto bg-bg px-6 pb-[max(12px,env(safe-area-inset-bottom))] pt-[max(20px,env(safe-area-inset-top))]">
+      <div className="flex min-h-[132px] flex-1 items-center">
+        <div className="flex h-full max-h-[216px] w-full items-center gap-5">{eye}</div>
+      </div>
+      {children}
+    </div>
+  );
+
   if (failed) {
-    return (
-      <Pages
-        index={0}
-        count={1}
-        onIndex={() => {}}
-        button="Try again"
-        onButton={() => {
-          setFailed(false);
-          setSlow(false);
-          setDone([]);
-          setAttempt((n) => n + 1);
-        }}
-        secondary={{ label: "Skip to the chat", onClick: () => onStart() }}
-      >
-        <div className="flex flex-1 items-center">
-          <IrisGlyph size={148} state="idle" ariaLabel="Iris" />
-        </div>
-        <h1 className="type-title text-text">I couldn&apos;t get to your activity just now.</h1>
-        <p className="type-body mt-2 text-text-muted">Your money is fine. Try again, or go to the chat and ask me there.</p>
-      </Pages>
+    return frame(
+      <IrisReveal eye="sorry" lit={0} />,
+      <>
+        <h1 className="iris-hello pt-4 text-balance text-text">I couldn&apos;t reach your wallet activity.</h1>
+        <p className="type-body mb-6 mt-2 text-text-muted">Something interrupted my search. I haven&apos;t changed anything in your wallet.</p>
+        <button
+          type="button"
+          onClick={() => {
+            setFailed(false);
+            setWait("short");
+            setDone([]);
+            setFacts([]);
+            setAttempt((n) => n + 1);
+          }}
+          className={MAIN}
+        >
+          Try again
+        </button>
+        <button type="button" onClick={() => onStart()} className={QUIET}>
+          Go to chat
+        </button>
+      </>,
     );
   }
 
-  if (!scan) {
-    const waking = slow && done.length === 0;
+  if (!shown) {
     const current = STEP_TEXT.find((s) => !done.includes(s.id)) ?? STEP_TEXT[STEP_TEXT.length - 1];
-    return (
-      <div className="flex h-full flex-col bg-bg px-6 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))]">
-        <div className="flex flex-1 items-center">
-          <IrisGlyph size={168} state="thinking" ariaLabel="Iris is looking at your wallet" />
-        </div>
-        <h1 className="type-display text-balance text-text">Let me get to know your wallet.</h1>
-        <p className="type-body mt-3 text-text-muted">I&apos;m going through your activity, so you can ask me anything about it.</p>
-        <p key={waking ? "waking" : current.id} role="status" className="iris-line-in mb-6 mt-5 flex h-14 items-center type-body text-accent">
-          {waking ? "I'm just waking up. This can take a minute." : `${current.text}…`}
+    const line =
+      wait === "short" ? `${current.text}…` : done.length === 0 ? "I'm just waking up. This can take a little longer." : `${current.text}. This can take a little longer.`;
+    const long = wait === "long" && !found;
+    const order = Object.keys(FACTS);
+    return frame(
+      <>
+        <IrisReveal eye="thinking" lit={done.length / STEP_TEXT.length} looking={looking} slow={wait !== "short"} shut={found !== null} />
+        <ul className="min-w-0 flex-1 space-y-1.5" aria-label="Found so far">
+          {[...facts]
+            .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+            .map((f) => {
+              const { word, color, money } = FACTS[f.id];
+              return (
+                <li key={f.id} className="iris-line-in">
+                  <span className={`block truncate text-[17px] font-bold leading-5 tabular-nums ${color ?? "text-text"}`}>
+                    {money ? formatMoney(f.value, "USD", hideAmounts) : f.value.toLocaleString("en-US")}
+                  </span>
+                  <span className="block truncate type-caption text-text-muted">{word(f.value)}</span>
+                </li>
+              );
+            })}
+        </ul>
+      </>,
+      <>
+        <h1 className="iris-hello pt-4 text-balance text-text">{long ? "Good things take a moment." : "Let's see what your wallet has been up to."}</h1>
+        <p className="type-body mt-2 text-text-muted">
+          {long
+            ? "I'm still putting your wallet story together. Wait here, or start asking now."
+            : "I'm looking through your recent activity to find the things worth knowing."}
         </p>
-      </div>
+        <p key={line} role="status" className="iris-line-in mb-4 mt-4 min-h-12 type-body text-accent">
+          {line}
+        </p>
+        {/* Room for the button from the start, so nothing jumps when it appears. */}
+        <div className="min-h-14">
+          {long && (
+            <button type="button" onClick={() => onStart()} className="iris-line-in h-14 w-full rounded-full border border-border type-body font-semibold text-text">
+              Go to chat
+            </button>
+          )}
+        </div>
+      </>,
     );
   }
 
-  const count = scan.findings.length + 1;
-  const last = page === count - 1;
-  const quiet = scan.findings.length === 0;
+  const [first, second] = shown.findings;
+  const free = (
+    <p className="type-small text-text-muted">
+      Your first <span className="font-semibold text-accent">{formatMoney(welcomeBalanceFor(shown))}</span> of questions is on me. After that, questions use your AI balance.
+    </p>
+  );
 
-  const finding = last ? undefined : scan.findings[page];
-  const ask = finding && questionFrom(finding);
+  if (!first) {
+    const empty = shown.txCount === 0;
+    return frame(
+      <IrisReveal eye="happy" lit={empty ? 0.12 : 0.3} />,
+      <>
+        <h1 className="iris-hello pt-4 text-balance text-text">I&apos;m ready when you are.</h1>
+        <p className="type-body mb-4 mt-2 text-text-muted">
+          {empty
+            ? "I couldn't find any activity here yet. Once money moves, I'll have more to tell you."
+            : "There isn't much here to sum up yet, but you can already ask me about any payment."}
+        </p>
+        {free}
+        <button type="button" onClick={() => onStart()} className={`${MAIN} mb-3 mt-5`}>
+          Start asking
+        </button>
+      </>,
+    );
+  }
 
-  return (
-    <Pages
-      index={page}
-      count={count}
-      onIndex={setPage}
-      button={last ? "Start asking" : "Next"}
-      onButton={() => (last ? onStart() : setPage(page + 1))}
-      secondary={finding?.ask ? { label: `Ask: ${finding.ask}`, onClick: () => onStart(ask) } : undefined}
-    >
-      <div key={page} className="iris-block-enter flex min-h-0 flex-1 flex-col">
-        {finding ? (
-          <FindingView finding={finding} hideAmounts={hideAmounts} />
-        ) : (
-          <>
-            <div className="flex min-h-24 flex-1 items-center">
-              <IrisGlyph size={quiet ? 148 : 96} state="happy" ariaLabel="Iris" />
+  const say = (text: string) => maskAmountsInText(text, hideAmounts);
+  const chart = chartOf(first, hideAmounts);
+  const small = second && chartOf(second, hideAmounts);
+  const later = (ms: number) => ({ animationDelay: `${ms}ms` });
+  return frame(
+    <>
+      <IrisReveal eye="happy" lit={1} chart={chart} />
+      {first.kind === "flow" && !hideAmounts && (
+        <dl className="iris-line-in min-w-0 flex-1 space-y-2" style={later(300)}>
+          {(
+            [
+              ["Came in", first.received, "text-in"],
+              ["Went out", first.sent, "text-out"],
+            ] as const
+          ).map(([k, v, color]) => (
+            <div key={k}>
+              <dt className="type-caption text-text-muted">{k}</dt>
+              <dd className={`truncate text-[17px] font-bold leading-5 tabular-nums ${color}`}>{formatMoney(v)}</dd>
             </div>
-            <h1 className="type-display text-balance text-text">{quiet ? "I'm ready when you are." : "I know my way around your wallet now."}</h1>
-            <p className="type-body mt-2 text-text-muted">
-              {quiet
-                ? "I couldn't find any activity here yet. Once money moves, I'll have answers for you."
-                : "Ask me about any payment, any month, or where it all goes."}
-            </p>
-            {!quiet && (
-              <ul className="mt-5 flex flex-wrap gap-2" aria-label="Questions to start with">
-                {openersFor(scan).map((q) => (
-                  <li key={q}>
-                    <button type="button" onClick={() => onStart(q)} className="min-h-11 rounded-full border border-border px-3.5 type-small text-text">
-                      {q}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="type-small mt-5 text-text-muted">
-              Your first <span className="font-semibold text-accent">{formatMoney(welcomeBalanceFor(scan))}</span> of questions is on me.
-            </p>
-          </>
-        )}
+          ))}
+        </dl>
+      )}
+    </>,
+    <>
+      <div className="iris-line-in" style={later(160)}>
+        <p className="pt-4 type-body text-text-muted">Here&apos;s what I noticed.</p>
+        <h1 className="iris-found mt-1 text-balance text-text">{say(first.text)}</h1>
       </div>
-    </Pages>
+      {second && (
+        <div className="iris-line-in mt-4 flex items-center gap-3 border-t border-border pt-4" style={later(340)}>
+          {small && <MiniIris chart={small} />}
+          <p className="type-body text-text">{say(second.text)}</p>
+        </div>
+      )}
+      <div className="iris-line-in mt-5" style={later(520)}>
+        {first.ask && (
+          <button type="button" onClick={() => onStart(first.question ?? first.ask)} className={MAIN}>
+            {first.ask}
+          </button>
+        )}
+        <button type="button" onClick={() => onStart()} className={QUIET}>
+          Ask me anything else
+        </button>
+        {free}
+      </div>
+    </>,
   );
 }

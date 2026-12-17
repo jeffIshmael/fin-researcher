@@ -341,7 +341,7 @@ export function ChatScreen({
           )}
         </div>
 
-        {empty && <ChatHome quiet={scan !== null && scan.txCount === 0} topToken={scan?.topToken} disabled={!online} onAsk={(q) => sendQuestion(q)} onOpenWrapped={() => onOpenWrapped()} />}
+        {empty && <ChatHome ready={scan !== null && scan.txCount > 0} quiet={scan !== null && scan.txCount === 0} topToken={scan?.topToken} disabled={!online} onAsk={(q) => sendQuestion(q)} onOpenWrapped={() => onOpenWrapped()} />}
 
         {!isAnswering && !last?.error && last?.role === "assistant" && last.followUps && last.followUps.length > 0 && (
           <div className="flex flex-wrap gap-2 pt-4">
@@ -379,7 +379,7 @@ export function ChatScreen({
         onTyping={setTyping}
         isAnswering={isAnswering}
         disabled={!online || outOfBalance}
-        placeholder={outOfBalance ? "Add funds to ask more" : "Ask Iris about your money"}
+        placeholder={outOfBalance ? "Add funds to ask more" : "Ask me about your money"}
       />
     </div>
   );

@@ -5,7 +5,7 @@ import { SectionHeader } from "@/components/iris/sections/section-header";
 export function HowIrisKnowsSection({ onBack }: { onBack: () => void }) {
   return (
     <div className="iris-screen-in flex h-full flex-col bg-bg">
-      <SectionHeader title="How Iris knows" onBack={onBack} />
+      <SectionHeader title="How Iris works" onBack={onBack} />
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 pb-[max(24px,env(safe-area-inset-bottom))]">
         <div className="rounded-[20px] border border-border bg-surface p-4">
           <h2 className="type-headline text-text">Where the data comes from</h2>

@@ -5,7 +5,7 @@ import { withMcp, type McpSession } from "@/lib/onfra/mcp-client";
 import { parseToolResult } from "@/lib/onfra/result-parser";
 import { loadLedger } from "@/lib/wallet-data/ledger";
 import { summarizeFees } from "@/lib/wallet-data/insights";
-import { buildScan, type ScanEvent, type ScanStep } from "@/lib/iris/scan";
+import { buildScan, factsFrom, type ScanEvent, type ScanStep } from "@/lib/iris/scan";
 
 export const maxDuration = 60;
 
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
         await withMcp(async (mcp) => {
           const step = async (id: ScanStep, name: string, args: Record<string, unknown>) => {
             const data = await call(mcp, name, args);
-            send({ kind: "step", step: id });
+            send({ kind: "step", step: id, facts: factsFrom(id, data) });
             return data;
           };
           const base = { wallet_address: wallet, chain: "celo" };

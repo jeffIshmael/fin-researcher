@@ -227,6 +227,10 @@ select:focus-visible {
 .iris--happy { clip-path: ellipse(50% 31% at 50% 50%); }
 .iris--happy .iris-pupil { transform: scale(1.12); }
 
+.iris--sorry { clip-path: ellipse(50% 36% at 50% 62%); }
+.iris--sorry .iris-gaze { transform: translate(0, 9px); }
+.iris--sorry .iris-fibres { transform: translate(0, 3px); }
+
 .iris--wake { animation: iris-open 900ms var(--ease-out) both; }
 .iris--wake .iris-pupil { animation: iris-adjust 1100ms var(--ease-out) both; }
 @keyframes iris-open {
@@ -239,6 +243,17 @@ select:focus-visible {
   0%, 40% { transform: scale(1.75); }
   100% { transform: scale(1); }
 }
+
+/* The Iris Reveal: fibres around the eye light up as real figures arrive, then settle into a chart. */
+.reveal-fibre { transition: stroke 420ms linear; }
+.reveal-sweep { transform-origin: 100px 100px; animation: reveal-sweep 3.2s steps(90) infinite; }
+.reveal-slow .reveal-sweep { animation-duration: 6s; }
+.reveal-slow .iris--thinking .iris-gaze { animation-duration: 4.4s; }
+@keyframes reveal-sweep { to { transform: rotate(360deg); } }
+.reveal-shut { animation: reveal-shut 220ms ease-in both; }
+.reveal-open { animation: reveal-open 460ms var(--ease-out) both; }
+@keyframes reveal-shut { from { clip-path: ellipse(50% 50% at 50% 50%); } to { clip-path: ellipse(50% 1.5% at 50% 50%); } }
+@keyframes reveal-open { from { clip-path: ellipse(50% 1.5% at 50% 50%); } to { clip-path: ellipse(50% 50% at 50% 50%); } }
 
 /* Streaming caret */
 @keyframes caret-blink {
@@ -302,6 +317,10 @@ select:focus-visible {
 /* Bars grow from the left once, when a card arrives */
 @keyframes bar-grow { from { transform: scaleX(0); } }
 .iris-bar { transform-origin: left; animation: bar-grow 620ms var(--ease-out) both; }
+
+/* Onboarding headlines. They shrink on short phones so the main button stays in view. */
+.iris-hello { font-size: clamp(26px, 4.4dvh, 34px); line-height: 1.14; font-weight: 700; letter-spacing: -0.015em; }
+.iris-found { font-size: clamp(22px, 3.6dvh, 28px); line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
 
 /* Findings: one sentence per screen */
 .iris-finding {
@@ -380,13 +399,16 @@ button:not(:disabled):active { opacity: 0.72; }
   .iris-bar,
   .iris-line-in,
   .iris-tick,
+  .reveal-shut,
+  .reveal-open,
+  .reveal-fibre,
   .iris-wrapped-card,
   .iris-stamp,
   .iris-story-clock,
   .flow-orbit {
     animation: none !important;
   }
-  .flow-drop, .iris-confetti { display: none; }
+  .flow-drop, .iris-confetti, .reveal-sweep { display: none; }
   .iris-block-enter,
   .iris-screen-in,
   .iris-drawer-in,

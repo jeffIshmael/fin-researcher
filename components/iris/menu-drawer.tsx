@@ -51,7 +51,7 @@ const GROUPS: { title: string; items: MenuItem[] }[] = [
     items: [
       { label: "Past chats", id: "past-chats", icon: <IconHistory /> },
       { label: "Settings", id: "settings", icon: <IconSettings /> },
-      { label: "How Iris knows", id: "how-iris-knows", icon: <IconInfo /> },
+      { label: "How Iris works", id: "how-iris-knows", icon: <IconInfo /> },
     ],
   },
 ];

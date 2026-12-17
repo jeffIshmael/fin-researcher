@@ -205,6 +205,19 @@ function SignedIn({
     return () => controller.abort();
   }, [saved, walletAddress, rememberScan]);
 
+  // Someone went to the chat before the first look was finished: finish it in the background.
+  const missing = introDone && scan === null;
+  useEffect(() => {
+    if (!missing) return;
+    const controller = new AbortController();
+    fetchScan(walletAddress, controller.signal)
+      .then(rememberScan)
+      .catch(() => {
+        /* the chat looks things up by itself */
+      });
+    return () => controller.abort();
+  }, [missing, walletAddress, rememberScan]);
+
   useEffect(() => {
     if (messages.length > 0) saveChatThread(chatId, messages);
   }, [chatId, messages]);
