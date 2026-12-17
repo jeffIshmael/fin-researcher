@@ -126,7 +126,9 @@ export type SectionId =
   | "statements"
   | "past-chats"
   | "settings"
-  | "how-iris-knows";
+  | "how-iris-knows"
+  | "terms"
+  | "privacy";
 
 export interface SavedChat {
   id: string;

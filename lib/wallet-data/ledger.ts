@@ -3,7 +3,7 @@
 //
 // Money rules match OnFRA's current tools, so both always agree:
 // Plain CELO payments are included: the explorer lists them as transfers of the CELO token.
-// USDT, USDC and USDm are $1; CELO uses today's price; any other token is listed but not added to totals;
+// USDT, USDC, USDm and USAT are $1; CELO uses today's price; any other token is listed but not added to totals;
 // swaps and transfers to yourself are not money in or out.
 import { isRecord } from "@/lib/utils";
 
@@ -11,6 +11,7 @@ export const DOLLARS: Record<string, string> = {
   "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e": "USDT",
   "0xceba9300f2b948710d2653dd7b07f33a8b32118c": "USDC",
   "0x765de816845861e75a25fca122bb6898b8b1282a": "USDm",
+  "0xd2ab3c9a02dbbab236bfec45d1d755df4267f771": "USAT",
 };
 export const CELO = "0x471ece3750da237f93b8e339c536989b8978a438";
 /**

@@ -318,6 +318,34 @@ select:focus-visible {
 @keyframes flow-orbit { to { transform: rotate(360deg); } }
 .flow-orbit { transform-box: fill-box; transform-origin: center; animation: flow-orbit 24s linear infinite; }
 
+/* A small burst when money is added */
+@keyframes confetti {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+  12% { opacity: 1; }
+  45% { opacity: 1; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(calc(var(--turn) * 0.5)); animation-timing-function: ease-in; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--x) * 1.12), calc(-50% + var(--y) + 120px)) rotate(var(--turn)); }
+}
+.iris-confetti { opacity: 0; animation: confetti 1700ms cubic-bezier(0.15, 0.8, 0.3, 1) both; }
+
+/* The check that lands on Iris's eye */
+@keyframes stamp {
+  from { opacity: 0; transform: scale(0.2); }
+  60% { opacity: 1; transform: scale(1.18); }
+  to { transform: scale(1); }
+}
+.iris-stamp { animation: stamp 460ms 220ms var(--ease-out) both; }
+
+/* The year's Wrapped in the menu: every topic colour travels around its edge */
+@property --edge-turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes edge-turn { to { --edge-turn: 360deg; } }
+.iris-wrapped-card {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(#2C1B5E, #2C1B5E) padding-box,
+    conic-gradient(from var(--edge-turn), var(--tint-spending), var(--tint-people), #D6C2F5, var(--tint-recurring), var(--tint-flow), var(--tint-fees), var(--tint-spending)) border-box;
+  animation: edge-turn 7s linear infinite;
+}
+
 /* Buttons and rows answer a press */
 button:not(:disabled):active { opacity: 0.72; }
 
@@ -344,10 +372,12 @@ button:not(:disabled):active { opacity: 0.72; }
   .iris-line-in,
   .iris-tick,
   .iris-wrapped-reveal,
+  .iris-wrapped-card,
+  .iris-stamp,
   .flow-orbit {
     animation: none !important;
   }
-  .flow-drop { display: none; }
+  .flow-drop, .iris-confetti { display: none; }
   .iris-block-enter,
   .iris-screen-in,
   .iris-drawer-in,

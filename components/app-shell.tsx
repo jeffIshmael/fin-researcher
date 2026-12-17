@@ -45,6 +45,7 @@ const TransactionsSection = dynamic(() => import("@/components/iris/sections/tra
 const StatementsSection = dynamic(() => import("@/components/iris/sections/statements-section").then((m) => m.StatementsSection), { ssr: false });
 const PastChatsSection = dynamic(() => import("@/components/iris/sections/past-chats-section").then((m) => m.PastChatsSection), { ssr: false });
 const SettingsSection = dynamic(() => import("@/components/iris/sections/settings-section").then((m) => m.SettingsSection), { ssr: false });
+const LegalSection = dynamic(() => import("@/components/iris/sections/legal-section").then((m) => m.LegalSection), { ssr: false });
 const HowIrisKnowsSection = dynamic(
   () => import("@/components/iris/sections/how-iris-knows-section").then((m) => m.HowIrisKnowsSection),
   { ssr: false },
@@ -336,6 +337,7 @@ function SignedIn({
             />
           )}
           {activeSection === "how-iris-knows" && <HowIrisKnowsSection onBack={() => setActiveSection(null)} />}
+          {(activeSection === "terms" || activeSection === "privacy") && <LegalSection id={activeSection} onBack={() => setActiveSection(null)} />}
         </div>
       )}
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { TokenLogo } from "@/components/iris/token-logo";
 import { PaymentsCard } from "@/components/iris/blocks/payments-card";
 import { IconClose, IconSearch } from "@/components/iris/icons";
 import { AskIris, Chip, Page, type PageProps } from "@/components/iris/sections/page";
@@ -90,20 +91,21 @@ function List({ activity, only, setOnly, labels, hideAmounts, walletAddress, onA
           </Chip>
         ))}
         {tokens.length > 1 && (
-          <select
-            aria-label="Token"
-            value={token}
-            onChange={(e) => {
-              setToken(e.target.value);
-              reset();
-            }}
-            className="h-11 shrink-0 rounded-full bg-surface px-4 type-small text-text"
-          >
-            <option value="">Any token</option>
-            {tokens.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
+          tokens.map((t) => (
+            <Chip
+              key={t}
+              on={token === t}
+              onClick={() => {
+                setToken(token === t ? "" : t);
+                reset();
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <TokenLogo token={t} size={20} />
+                {t}
+              </span>
+            </Chip>
+          ))
         )}
       </div>
 

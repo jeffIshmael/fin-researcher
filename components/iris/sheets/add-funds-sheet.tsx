@@ -6,8 +6,11 @@ import { fetchCeloTokenBalance, type TopUpCurrency } from "@/lib/iris/celo-token
 import { formatMoney } from "@/lib/iris/adapter";
 import { pay, PaymentProblem, type PaymentOrder, type WalletProvider } from "@/lib/iris/pay";
 import { MINIPAY_ADD_CASH_URL } from "@/lib/iris/minipay";
-import { IconClose } from "@/components/iris/icons";
+import { Confetti } from "@/components/iris/confetti";
+import { IconCheck, IconClose } from "@/components/iris/icons";
 import { IrisGlyph } from "@/components/iris/iris-glyph";
+import { TokenLogo } from "@/components/iris/token-logo";
+import { TokenPicker } from "@/components/iris/token-picker";
 
 // The only three MiniPay allows. USDT is required, so it comes first.
 const CURRENCIES: TopUpCurrency[] = ["USDT", "USDC", "USDm"];
@@ -128,7 +131,7 @@ export function AddFundsSheet({
 
       <div className="iris-sheet-in relative z-10 w-full max-w-[430px] rounded-t-[28px] border-t border-border bg-surface px-4 pb-[max(24px,env(safe-area-inset-bottom))] pt-5 text-text">
         <div className="flex items-center justify-between">
-          <h2 className="type-headline text-text">Add funds</h2>
+          <h2 className="type-headline text-text">{status === "success" ? "" : "Add funds"}</h2>
           <button
             type="button"
             onClick={handleClose}
@@ -148,21 +151,30 @@ export function AddFundsSheet({
         )}
 
         {status === "success" && (
-          <div className="py-6">
-            <p className="type-title text-in tabular-nums">
-              Added {formatMoney(parsedAmount, currency, hideAmounts)}
-            </p>
+          <div className="pb-1 pt-4 text-center" role="status">
+            <div className="relative mx-auto h-24 w-24">
+              <Confetti />
+              <IrisGlyph size={96} state="happy" />
+              <span className="iris-stamp absolute -right-1 bottom-0 flex h-9 w-9 items-center justify-center rounded-full border-4 border-surface bg-in text-[#101010]">
+                <IconCheck className="h-5 w-5" />
+              </span>
+            </div>
+            <p className="mt-5 type-display tabular-nums text-text">{formatMoney(parsedAmount, currency, hideAmounts)} added</p>
             {newBalance !== null && (
-              <p className="type-small mt-1 text-text-muted tabular-nums">
-                AI balance: {formatMoney(newBalance, currency, hideAmounts)}
+              <p className="mt-2 type-body text-text-muted">
+                Your AI balance is now <span className="font-semibold tabular-nums text-text">{formatMoney(newBalance, currency, hideAmounts)}</span>.
               </p>
             )}
+            <p className="mt-4 inline-flex items-center gap-2 type-small tabular-nums text-text-muted">
+              <TokenLogo token={selectedCurrency} size={20} />
+              Paid with {hideAmounts ? "••••" : parsedAmount.toFixed(2)} {selectedCurrency}
+            </p>
             <button
               type="button"
               onClick={handleClose}
               className="mt-6 h-14 w-full rounded-full bg-accent type-body font-semibold text-on-accent"
             >
-              Done
+              Start asking
             </button>
           </div>
         )}
@@ -209,11 +221,16 @@ export function AddFundsSheet({
                   role="radio"
                   aria-checked={amountInput === p}
                   onClick={() => setAmountInput(p)}
-                  className={`h-16 rounded-[16px] border type-title tabular-nums text-text ${
-                    amountInput === p ? "border-accent" : "border-border"
+                  className={`relative h-16 rounded-[16px] border type-title tabular-nums text-text ${
+                    amountInput === p ? "border-accent bg-bg" : "border-border"
                   }`}
                 >
                   ${p}
+                  {amountInput === p && (
+                    <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-on-accent">
+                      <IconCheck className="h-3.5 w-3.5" />
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -232,33 +249,22 @@ export function AddFundsSheet({
                   placeholder="Other amount"
                   className="h-12 min-w-0 flex-1 rounded-[14px] border border-border bg-bg px-3.5 type-body tabular-nums text-text placeholder:text-text-muted outline-none focus:border-accent"
                 />
-                <select
-                  aria-label="Pay with"
-                  value={selectedCurrency}
-                  onChange={(e) => setSelectedCurrency(e.target.value as TopUpCurrency)}
-                  className="h-12 shrink-0 rounded-[14px] border border-border bg-bg px-3 type-small font-semibold text-text outline-none focus:border-accent"
-                >
-                  {CURRENCIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                <TokenPicker tokens={CURRENCIES} value={selectedCurrency} label="Pay with" onChange={setSelectedCurrency} />
               </div>
 
-              <div className="mt-2 flex items-center justify-between type-caption">
-                <span className="text-text-muted">
+              <div className="mt-2 space-y-0.5 type-small text-text-muted">
+                {/* Always there, so nobody has to guess. It turns red when the amount is under it. */}
+                {smallest > 0 && (
+                  <p className={hasValidAmount && parsedAmount < smallest ? "text-danger" : ""}>The minimum is {formatMoney(smallest)}.</p>
+                )}
+                <p>
                   {checkingBalance
                     ? `Checking ${selectedCurrency} balance…`
                     : walletBalance !== null
                       ? `You have ${hideAmounts ? "••••" : walletBalance.toFixed(2)} ${selectedCurrency} in your wallet`
                       : `Could not read ${selectedCurrency} balance`}
-                </span>
+                </p>
               </div>
-
-              {hasValidAmount && parsedAmount < smallest && (
-                <p className="type-small mt-2 text-danger">The smallest amount is {formatMoney(smallest)}.</p>
-              )}
 
               {insufficientBalance && (
                 <p className="type-small mt-2 text-danger">

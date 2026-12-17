@@ -248,6 +248,17 @@ function SignIn({ signIn, problem: googleProblem }: { signIn: SignInActions; pro
         <Problem>{problem}</Problem>
       </div>
       <p className="mt-5 text-center type-caption text-text-muted">{INTRO_PROMISE}</p>
+      <p className="mt-2 text-center type-caption text-text-muted">
+        By continuing you agree to the{" "}
+        <a href="/terms" target="_blank" className="underline underline-offset-2">
+          Terms
+        </a>{" "}
+        and{" "}
+        <a href="/privacy" target="_blank" className="underline underline-offset-2">
+          Privacy Policy
+        </a>
+        .
+      </p>
     </Frame>
   );
 }

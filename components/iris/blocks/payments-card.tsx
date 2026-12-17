@@ -5,6 +5,7 @@ import type { IrisBlock } from "@/lib/iris/types";
 import { formatFee, formatMoney, resolvePersonLabel } from "@/lib/iris/adapter";
 import { shortAddress } from "@/lib/iris/alias";
 import { isMiniPay } from "@/lib/iris/minipay";
+import { TokenLogo } from "@/components/iris/token-logo";
 import { IconArrowDown, IconArrowUp, IconChevronDown, IconSwap } from "@/components/iris/icons";
 
 type Item = Extract<IrisBlock, { type: "payments" }>["items"][number];
@@ -49,8 +50,9 @@ export function PaymentsCard({
               onClick={() => setOpen(isOpen ? null : i)}
               className="flex min-h-15 w-full items-center gap-3 py-2.5 text-left"
             >
-              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg ${p.swap ? "text-accent" : p.direction === "in" ? "text-in" : "text-out"}`}>
+              <span className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg ${p.swap ? "text-accent" : p.direction === "in" ? "text-in" : "text-out"}`}>
                 {p.swap ? <IconSwap /> : p.direction === "in" ? <IconArrowDown /> : <IconArrowUp />}
+                <TokenLogo token={p.got?.token ?? p.token} size={18} className="absolute -bottom-1 -right-1" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate type-body text-text">{p.got ? `${p.token} to ${p.got.token}` : name}</span>

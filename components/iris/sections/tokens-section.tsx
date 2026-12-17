@@ -3,13 +3,12 @@
 import { useMemo } from "react";
 import { IrisChart } from "@/components/iris/iris-chart";
 import { IconSwap } from "@/components/iris/icons";
+import { TokenLogo } from "@/components/iris/token-logo";
 import { AskIris, Heading, Page, type PageProps } from "@/components/iris/sections/page";
 import { formatMoney } from "@/lib/iris/adapter";
 import { formatAmount, tokenColor } from "@/lib/iris/tokens";
 import type { Activity } from "@/lib/iris/use-activity";
 import { swapPairsOf, tokenUseOf } from "@/lib/wallet-data/explore";
-
-const Dot = ({ token }: { token: string }) => <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: tokenColor(token) }} aria-hidden />;
 
 function Tokens({ activity, hideAmounts, onAsk }: PageProps & { activity: Activity }) {
   const { ledger, holdings } = activity;
@@ -41,7 +40,9 @@ function Tokens({ activity, hideAmounts, onAsk }: PageProps & { activity: Activi
           <ul className="mt-4 divide-y divide-border rounded-[20px] bg-surface px-4">
             {held.map((t) => (
               <li key={t.token} className="flex min-h-15 items-center gap-3 py-2.5">
-                <Dot token={t.token} />
+                {/* The bar is the token's colour in the ring above. */}
+                <span className="h-9 w-1 shrink-0 rounded-full" style={{ background: tokenColor(t.token) }} aria-hidden />
+                <TokenLogo token={t.token} size={36} />
                 <span className="min-w-0 flex-1">
                   <span className="block type-body font-semibold text-text">{t.token}</span>
                   <span className="block type-small tabular-nums text-text-muted">{hideAmounts ? "••••" : formatAmount(t.amount, t.token)}</span>
@@ -67,8 +68,9 @@ function Tokens({ activity, hideAmounts, onAsk }: PageProps & { activity: Activi
           <ul className="mt-4 space-y-4">
             {uses.map((u) => (
               <li key={u.token}>
-                <p className="flex items-baseline justify-between gap-3 type-body text-text">
-                  <span className="font-semibold">{u.token}</span>
+                <p className="flex items-center gap-2.5 type-body text-text">
+                  <TokenLogo token={u.token} size={24} />
+                  <span className="flex-1 font-semibold">{u.token}</span>
                   <span className="tabular-nums">{money(u.moved)}</span>
                 </p>
                 <span className="mt-1.5 block h-2 rounded-full bg-surface">
@@ -90,9 +92,9 @@ function Tokens({ activity, hideAmounts, onAsk }: PageProps & { activity: Activi
             {swaps.slice(0, 5).map((s) => (
               <li key={`${s.from}-${s.to}`} className="flex min-h-15 items-center gap-3 py-3">
                 <span className="flex items-center gap-1.5 text-text-muted">
-                  <Dot token={s.from} />
+                  <TokenLogo token={s.from} size={24} />
                   <IconSwap className="h-4 w-4" />
-                  <Dot token={s.to} />
+                  <TokenLogo token={s.to} size={24} />
                 </span>
                 <span className="min-w-0 flex-1 type-body text-text">
                   You turned {s.from} into {s.to} {times(s.times)}.

@@ -59,7 +59,9 @@ function MyIris({ activity, walletAddress, hideAmounts, onAsk, onToast }: PagePr
     const eye = frame.current?.querySelector("svg");
     const blob = eye ? await renderIrisPng(eye, name).catch(() => null) : null;
     if (!blob) return onToast("Couldn't make the picture. Try again.");
-    if ((await shareOrSave(new File([blob], "my-iris.png", { type: "image/png" }))) === "saved") onToast("Picture saved");
+    const result = await shareOrSave(new File([blob], "my-iris.png", { type: "image/png" }));
+    if (result === "saved") onToast("Picture saved");
+    if (result === "impossible") onToast("MiniPay can't save pictures. Take a screenshot instead.");
   }
 
   return (

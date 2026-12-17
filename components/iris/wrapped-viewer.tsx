@@ -256,7 +256,9 @@ export function WrappedViewer({
     const blob = await renderWrappedSharePng(review, { showAmounts: shareAmounts, name: shareName ? topName : null });
     if (!blob) return onToast("Couldn't make the picture. Try again.");
     const file = new File([blob], `iris-${review.year}-wrapped.png`, { type: "image/png" });
-    if ((await shareOrSave(file)) === "saved") onToast("Picture saved");
+    const result = await shareOrSave(file);
+    if (result === "saved") onToast("Picture saved");
+    if (result === "impossible") onToast("MiniPay can't save pictures. Take a screenshot instead.");
   }
 
   const message = failed

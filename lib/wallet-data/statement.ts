@@ -105,7 +105,7 @@ export async function statementPdf(ledger: Ledger, payments: Payment[], period: 
 
   const notes = [
     "Made from public records on Celo. Check any payment by searching this wallet at celoscan.io.",
-    `USDT, USDC and USDm count as $1. CELO uses today's price. Swaps and unpriced tokens are listed but not in the totals.${ledger.complete ? "" : " Older activity in this period is missing."}`,
+    `USDT, USDC, USDm and USAT count as $1. CELO uses today's price. Swaps and unpriced tokens are listed but not in the totals.${ledger.complete ? "" : " Older activity in this period is missing."}`,
   ];
   pdf.getPages().forEach((pg, i, all) => {
     rule(pg, 54);

@@ -60,10 +60,6 @@ export function SettingsSection({
             Delete my names and chats
           </button>
         </div>
-
-        <p className="mt-6 type-small text-text-muted">
-          Iris is made by the OnFRA team. It isn&apos;t run by Opera or MiniPay. Amounts are shown in US dollars.
-        </p>
       </div>
 
       <DeleteDataSheet open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={onDeleteData} />

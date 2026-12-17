@@ -28,7 +28,7 @@ export const WALLET_TOOLS = [
     "Finds payments from a description: by amount, token, sent or received, date, person, or biggest first. With no filters it returns the newest. Live.",
     {
       amount: { type: "number", exclusiveMinimum: 0, description: "The amount they remember, in the token, or in US dollars when no token is named" },
-      token: { type: "string", description: "USDT, USDC, USDm, CELO or another symbol" },
+      token: { type: "string", description: "USDT, USDC, USDm, USAT, CELO or another symbol" },
       direction: { type: "string", enum: ["in", "out", "any"], description: "in = received, out = sent" },
       with_address: { type: "string", description: "Only payments with this other wallet" },
       period,
